@@ -1,7 +1,8 @@
 import SwiftUI
 
 enum Page {
-  case welcome, key, choose, waiting, preview, settings, denied, failure, copy, unchanged, empty
+  case welcome, key, choose, waiting, preview, settings, denied, failure, copy, copied, unchanged,
+    empty
 }
 struct Mark: Shape {
   func path(in r: CGRect) -> Path {
@@ -35,7 +36,8 @@ struct Surface: View {
     case .failure:
       return m.problem == .offline
         ? "Offline" : m.problem == .key ? "Key rejected" : "Original unchanged"
-    case .copy: return "Copy your edit"
+    case .copy: return Edit.names[m.preset]
+    case .copied: return "Copied"
     case .unchanged: return "No changes needed"
     case .empty: return "No selection found"
     }
@@ -50,6 +52,14 @@ struct Surface: View {
         if m.page == .choose {
           Text("\(m.input.count) characters").foregroundStyle(.secondary).font(.caption)
         }
+        if m.page == .preview || m.page == .copy {
+          let delta = m.output.count - m.input.count
+          if delta != 0 {
+            Text(String(format: "%+d", delta) + (abs(delta) == 1 ? " char" : " chars")).font(
+              .caption
+            ).foregroundStyle(.secondary)
+          }
+        }
         if m.mock && [.settings, .welcome, .key].contains(m.page) {
           Text("OFFLINE DEMO").font(.system(size: 10, weight: .semibold)).foregroundStyle(green)
         }
@@ -60,7 +70,7 @@ struct Surface: View {
         }
         .buttonStyle(.plain).help("Close (Esc)").accessibilityLabel("Close")
       }
-      Divider()
+      if m.page != .copied { Divider() }
       contents
     }
     .padding(18).frame(width: 372, alignment: .leading)
@@ -76,13 +86,13 @@ struct Surface: View {
   @ViewBuilder var contents: some View {
     switch m.page {
     case .choose:
-      if !m.service && m.focus == nil {
+      if m.focus == nil {
         Label(String(m.input.prefix(100)), systemImage: "doc.on.clipboard").font(.callout)
           .lineLimit(1).foregroundStyle(.secondary)
       }
       VStack(spacing: 2) {
         ForEach(0..<4, id: \.self) { i in
-          OptionRow(i: i, green: green, direct: m.service || m.focus != nil) { m.start(i) }
+          OptionRow(i: i, green: green, direct: m.editable) { m.start(i) }
         }
       }
       HStack {
@@ -101,10 +111,15 @@ struct Surface: View {
         Spacer()
         Button("Cancel", action: m.close)
       }
+    case .copied:
+      EmptyView()
     case .preview, .copy:
       if m.page == .copy {
-        Text("Copy replaces your clipboard. Paste the edit into your document with ⌘V.")
-          .foregroundStyle(.secondary)
+        Label(
+          m.copyFailed ? "Couldn’t copy. Try again." : "Copy the result to use it elsewhere.",
+          systemImage: "doc.on.doc"
+        )
+        .font(.callout).foregroundStyle(.secondary)
       }
       if m.input.count > 1200 {
         Text(clean ? "Edited text   ·   Space to compare" : "Changes   ·   Space to read")
@@ -133,10 +148,9 @@ struct Surface: View {
             Rectangle())
         }.buttonStyle(.plain).help(clean ? "Show changes (Space)" : "Read clean text (Space)")
           .accessibilityLabel(clean ? "Show changes" : "Read clean text")
-        let delta = m.output.count - m.input.count
-        if delta != 0 {
-          Text(String(format: "%+d", delta) + (abs(delta) == 1 ? " char" : " chars")).font(.caption)
-            .foregroundStyle(.secondary)
+        if m.page == .preview {
+          Button("Copy  ⌘C", action: m.copyResult).controlSize(.large).accessibilityLabel(
+            "Copy result")
         }
         primary(m.page == .copy ? "Copy  ↵" : "Replace  ↵", m.apply)
       }
@@ -145,7 +159,7 @@ struct Surface: View {
         "Select text, then right-click and choose Services → Rewrite with Margin"
           + (m.shortcut == 4 ? "." : " or press " + Shortcut.choices[m.shortcut] + ".")
       ).lineSpacing(3)
-      Text("Press 1 to fix grammar immediately. Review other edits before replacing.")
+      Text("Press 1 for instant fixes in editors. On read-only text, review and copy your edit.")
         .foregroundStyle(.secondary)
       HStack {
         Button("Settings") { m.settings() }
@@ -214,7 +228,7 @@ struct Surface: View {
       HStack {
         Button("Quit Margin", action: m.quit)
         Spacer()
-        primary("Edit clipboard", m.clipboard).disabled(m.service)
+        primary("Edit clipboard", m.clipboard)
       }
     case .denied:
       Text(
@@ -223,7 +237,7 @@ struct Surface: View {
       Text("Without access, use Services → Rewrite with Margin or edit a copy from the clipboard.")
         .foregroundStyle(.secondary)
       HStack {
-        Button("Edit clipboard", action: m.clipboard).disabled(m.service)
+        Button("Edit clipboard", action: m.clipboard)
         Spacer()
         primary("Open Accessibility", m.access)
       }
@@ -238,7 +252,7 @@ struct Surface: View {
         Button("Settings", action: m.settings)
         Spacer()
         if m.page == .empty {
-          primary("Edit clipboard", m.clipboard).disabled(m.service)
+          primary("Edit clipboard", m.clipboard)
         } else if m.page == .unchanged {
           primary("Done", m.close)
         } else if m.problem == .key {

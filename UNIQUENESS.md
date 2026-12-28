@@ -25,4 +25,4 @@
 21. One straight proofreader's line as app mark
 22. Keep settings and recovery on one surface
 
-The combination to pursue is a fixed four-action keyboard contract with grammar as the single immediate action, protected literal validation before any return and a clipboard-free Service. A nonactivating panel keeps the original editor available.
+The combination to pursue is a fixed four-action keyboard contract with immediate grammar correction in editors, protected literal validation and a send-only Service for read-only selections. A nonactivating panel keeps the original editor available.

@@ -57,14 +57,6 @@ struct Snapshot {
   }
 }
 
-func serviceEdit(_ board: NSPasteboard, edit: (String) -> String?) {
-  guard let input = board.string(forType: .string), let output = edit(input), output != input else {
-    return
-  }
-  board.clearContents()
-  board.setString(output, forType: .string)
-}
-
 /// Wait for a new clipboard generation. Never interpret the previous clipboard as a selection.
 @MainActor
 func captureCopy(on board: NSPasteboard, send: () -> Bool) async -> Selection? {

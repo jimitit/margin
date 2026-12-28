@@ -39,10 +39,33 @@ struct Selection {
   }
 }
 
+enum SelectionSource {
+  case service, accessibility, commandCopy
+
+  func editable(trusted: Bool, role: String?, settable: Bool?, explicit: Bool?) -> Bool {
+    guard trusted else { return false }
+    if explicit == false || role == "AXStaticText" { return false }
+    if explicit == true || settable == true { return true }
+    if let role, ["AXTextField", "AXTextArea", "AXComboBox"].contains(role) { return true }
+    // Only a deliberate hotkey Copy can stand in for a missing AX element.
+    return self == .commandCopy && role == nil && settable == nil
+  }
+}
+
+enum ResultAction {
+  case replaceNow, review, copy
+  static func decide(editable: Bool, preset: Int) -> Self {
+    guard editable else { return .copy }
+    return preset == 0 ? .replaceNow : .review
+  }
+}
+
 struct Focus {
   let host: NSRunningApplication
   let element: AXUIElement?
   let selection: Selection
+  let editable: Bool
+  let source: SelectionSource
   var text: String { selection.text }
   var pid: pid_t { host.processIdentifier }
   private static var hinted = Set<pid_t>()
@@ -84,47 +107,76 @@ struct Focus {
     return protected(obj as! AXUIElement)
   }
   static func current() -> Focus? {
-    guard let host = NSWorkspace.shared.frontmostApplication, eligible(host) else { return nil }
+    guard let host = NSWorkspace.shared.frontmostApplication else { return nil }
+    return inspect(host, source: .accessibility)
+  }
+
+  static func inspect(
+    _ host: NSRunningApplication, source: SelectionSource, supplied: Selection? = nil
+  ) -> Focus? {
+    func withoutField(trusted: Bool) -> Focus? {
+      supplied.map {
+        Focus(
+          host: host, element: nil, selection: $0,
+          editable: source.editable(trusted: trusted, role: nil, settable: nil, explicit: nil),
+          source: source)
+      }
+    }
+    guard eligible(host) else { return withoutField(trusted: false) }
     let app = AXUIElementCreateApplication(host.processIdentifier)
     AXUIElementSetMessagingTimeout(app, 0.25)
-    func read() -> (focus: Focus?, secure: Bool) {
+    func read() -> (field: AXUIElement?, text: String?, secure: Bool) {
       guard let obj = attr(app, kAXFocusedUIElementAttribute),
         CFGetTypeID(obj) == AXUIElementGetTypeID()
-      else { return (nil, false) }
+      else { return (nil, nil, false) }
       let field = obj as! AXUIElement
       AXUIElementSetMessagingTimeout(field, 0.25)
-      guard !protected(field) else { return (nil, true) }
-      guard let text = attr(field, kAXSelectedTextAttribute) as? String, !text.isEmpty else {
-        return (nil, false)
-      }
-      var range = CFRange()
-      if let value = attr(field, kAXSelectedTextRangeAttribute),
-        CFGetTypeID(value) == AXValueGetTypeID(), AXValueGetType(value as! AXValue) == .cfRange
-      {
-        _ = AXValueGetValue(value as! AXValue, .cfRange, &range)
-      }
-      let selection = Selection(text, range: range)
-      return (selection.map { Focus(host: host, element: field, selection: $0) }, false)
+      guard !protected(field) else { return (nil, nil, true) }
+      return (field, attr(field, kAXSelectedTextAttribute) as? String, false)
     }
     var result = read()
-    if result.focus == nil, !result.secure, hinted.insert(host.processIdentifier).inserted {
+    if result.text?.isEmpty != false, !result.secure, hinted.insert(host.processIdentifier).inserted
+    {
       for hint in ["AXManualAccessibility", "AXEnhancedUserInterface"] {
         AXUIElementSetAttributeValue(app, hint as CFString, kCFBooleanTrue)
         result = read()
-        if result.focus != nil || result.secure { break }
+        if result.text?.isEmpty == false || result.secure { break }
       }
     }
-    return eligible(host) ? result.focus : nil
+    guard !result.secure, eligible(host) else { return nil }
+    guard let field = result.field else { return withoutField(trusted: true) }
+    let role = attr(field, kAXRoleAttribute) as? String
+    var flag = DarwinBoolean(false)
+    let status = AXUIElementIsAttributeSettable(field, kAXValueAttribute as CFString, &flag)
+    let writable = source.editable(
+      trusted: true, role: role,
+      settable: status == .success ? flag.boolValue : nil,
+      explicit: attr(field, "AXEditable") as? Bool)
+    let text = result.text.flatMap { $0.isEmpty ? nil : $0 }
+    let matches = supplied == nil || text == nil || supplied?.text == text
+    var range = CFRange()
+    if let value = attr(field, kAXSelectedTextRangeAttribute),
+      CFGetTypeID(value) == AXValueGetTypeID(), AXValueGetType(value as! AXValue) == .cfRange
+    {
+      _ = AXValueGetValue(value as! AXValue, .cfRange, &range)
+    }
+    guard let selection = Selection(supplied?.text ?? text, range: text == nil ? nil : range) else {
+      return nil
+    }
+    return Focus(
+      host: host, element: field, selection: selection, editable: writable && matches,
+      source: source)
   }
 
   func valid(requireSelection: Bool = false) -> Bool {
     guard Self.eligible(host) else { return false }
-    let current = Self.current()
-    if requireSelection && current == nil { return false }
+    let current = Self.inspect(
+      host, source: source, supplied: requireSelection || selection.range != nil ? nil : selection)
+    guard let current, requireSelection || (editable && current.editable) else { return false }
     guard !Self.secure, Self.eligible(host) else { return false }
     let sameField =
-      element.map { field in current?.element.map { CFEqual(field, $0) } ?? false } ?? false
-    return selection.matches(current?.selection, sameField: sameField)
+      element.map { field in current.element.map { CFEqual(field, $0) } ?? false } ?? false
+    return selection.matches(current.selection, sameField: sameField)
   }
 }
 

@@ -13,13 +13,13 @@ With a Swift 5.10+ toolchain and a writable Applications folder, run from the ch
 The build is native to this Mac and ad-hoc signed. No account, package dependencies or background server. The default shortcut **⇧⌘R** can override Reload or another host action. Change it from the three-line menu-bar mark or turn it off.
 
 - On first launch choose **Set up API key**. Paste an Anthropic key into the secure field and save to Keychain. To use OpenRouter, first select it in Settings and add its own key. The two entries use the Keychain service `in.jimit.Margin`. Remove them in Keychain Access.
-- In System Settings → Keyboard → Keyboard Shortcuts → Services, enable **Rewrite with Margin** under Text if necessary. Reopen the editor, highlight editable text, right-click → Services → Rewrite with Margin. The app menu also exposes Services in supporting hosts. No Accessibility grant is required for this path.
+- In System Settings → Keyboard → Keyboard Shortcuts → Services, enable **Rewrite with Margin** under Text if necessary. Select text in an editor, web page, PDF or message, then right-click → Services → Rewrite with Margin. The app menu also exposes Services in supporting hosts. Without Accessibility permission, Services offers Copy only. Hosts decide whether their selection menus include Services.
 - For the shortcut or optional selection button, add the installed app in Privacy & Security → Accessibility and relaunch. The button appears on mouse-up in supported apps. Edit the comma-separated bundle ID fragments to change its exclusions. Secure input and known password managers are separately guarded.
 - Without permission or in an editor with incomplete selection support, copy a passage, open Margin → Edit clipboard, then Copy the result and paste with ⌘V. This explicit Copy replaces your clipboard.
 
 ## Use
 
-Press **1** for immediate grammar correction, **2** for clean team prose, **3** for client wording or **4** to shorten. Tab to type an instruction. Strikeout marks removals and underline marks additions. Use the eye for a clean read. Return accepts, Tab changes the edit, Escape cancels. Use the host’s ⌘Z to undo a paste where supported.
+Press **1** for grammar correction, **2** for clean team prose, **3** for client wording or **4** to shorten. Tab to type an instruction. Strikeout marks removals and underline marks additions. Use the eye for a clean read. In an editable field, grammar fixes apply immediately. Other edits offer **Replace** with Return or **Copy** with ⌘C. Read-only selections always show a result for review, including grammar fixes. Press Return or ⌘C to copy it. Tab changes the edit and Escape cancels. Use the host’s ⌘Z to undo a paste where supported.
 
 ## Offline verification
 

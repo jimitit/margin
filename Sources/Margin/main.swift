@@ -47,7 +47,10 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
   var preset = 0
   var anchor = NSPoint.zero
   var focus: Focus?
-  var service = false, returned: String?
+  var editable: Bool { focus?.editable == true }
+  lazy var proofBoard = NSPasteboard.withUniqueName()
+  var proofReplacement: String?
+  var copyFailed = false
   var work: Task<Void, Never>?
   var serial = 0
   var transferring = false
@@ -228,6 +231,10 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
       return true
     }
     if event.modifierFlags.contains(.command) {
+      if (page == .preview || page == .copy) && event.charactersIgnoringModifiers == "c" {
+        copyResult()
+        return true
+      }
       let actions = ["v": "paste:", "a": "selectAll:", "c": "copy:", "x": "cut:", "z": "undo:"]
       if let action = actions[event.charactersIgnoringModifiers ?? ""] {
         return NSApp.sendAction(Selector(action), to: nil, from: nil)
@@ -303,7 +310,7 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
   }
   @objc func chipClick() {
     // The mouse path never falls back to a synthetic Copy.
-    guard !transferring, !service, !panel.isVisible, let f = chipFocus,
+    guard !transferring, !panel.isVisible, let f = chipFocus,
       f.valid(requireSelection: true)
     else {
       hideChip()
@@ -314,7 +321,7 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     begin(f.text)
   }
   func trigger() {
-    guard !transferring, !service, clipboardSnapshot == nil else { return }
+    guard !transferring, clipboardSnapshot == nil else { return }
     if panel.isVisible && page != .welcome {
       panel.makeKeyAndOrderFront(nil)
       return
@@ -351,12 +358,14 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         show(.empty)
         return
       }
-      focus = Focus(host: host, element: nil, selection: captured)
+      guard let target = Focus.inspect(host, source: .commandCopy, supplied: captured) else {
+        return
+      }
+      focus = target
       begin(captured.text)
     }
   }
   func clipboard() {
-    guard !service else { return }
     focus = nil
     begin(mock ? sample : NSPasteboard.general.string(forType: .string) ?? "")
   }
@@ -373,32 +382,27 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
   @objc func rewrite(
     _ b: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>
   ) {
-    guard !service, !transferring, !panel.isVisible || page == .welcome,
+    guard !transferring, clipboardSnapshot == nil, !panel.isVisible || page == .welcome,
+      let selection = Selection(b.string(forType: .string), range: nil)
+    else { return }
+    let host = proof ? NSRunningApplication.current : NSWorkspace.shared.frontmostApplication
+    guard let host,
       proof
-        || (!IsSecureEventInputEnabled() && !Focus.secure
-          && !Guardrail.skip(
-            NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "", secure: false,
-            automatic: false))
+        || !Guardrail.skip(
+          host.bundleIdentifier ?? "", secure: IsSecureEventInputEnabled(), automatic: false)
     else { return }
     anchor = NSEvent.mouseLocation
-    service = true
-    defer {
-      service = false
-      returned = nil
-    }
-    serviceEdit(b) { s in
-      begin(s)
-      let deadline = Date().addingTimeInterval(105)
-      while panel.isVisible && Date() < deadline {
-        if let e = NSApp.nextEvent(
-          matching: .any, until: Date().addingTimeInterval(0.08), inMode: .default, dequeue: true)
-        {
-          NSApp.sendEvent(e)
-        }
-        NSApp.updateWindows()
-      }
-      if panel.isVisible { close() }
-      return returned
+    // Capture the string now. The caller owns the Services board after this method returns.
+    transferring = true
+    DispatchQueue.main.async {
+      defer { self.transferring = false }
+      let target =
+        self.proof
+        ? Focus(host: host, element: nil, selection: selection, editable: false, source: .service)
+        : Focus.inspect(host, source: .service, supplied: selection)
+      guard let target else { return }
+      self.focus = target
+      self.begin(selection.text)
     }
   }
   func start(_ i: Int) {
@@ -408,6 +412,7 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
       setup()
       return
     }
+    copyFailed = false
     preset = i
     let edit = Edit(input, i, instruction)
     serial += 1
@@ -418,15 +423,15 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         let s = try await edit.run(key: key, model: model, router: router, mock: mock)
         guard id == serial else { return }
         output = s
-        if s == input {
+        if s == input && editable {
           show(.unchanged)
           return
         }
         spans = Span.diff(input, s)
-        if i == 0 && (service || focus != nil) {
-          apply()
-        } else {
-          show(service || focus != nil ? .preview : .copy)
+        switch ResultAction.decide(editable: editable, preset: i) {
+        case .replaceNow: apply()
+        case .review: show(.preview)
+        case .copy: show(.copy)
         }
       } catch {
         guard id == serial else { return }
@@ -435,18 +440,28 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
       }
     }
   }
-  func apply() {
-    if service {
-      returned = output
-      close()
+  func copyResult() {
+    guard page == .preview || page == .copy, !output.isEmpty else { return }
+    let board = proof ? proofBoard : NSPasteboard.general
+    board.clearContents()
+    guard board.setString(output, forType: .string) else {
+      copyFailed = true
+      show(.copy)
       return
     }
-    if page == .copy {
-      if !proof {
-        let board = NSPasteboard.general
-        board.clearContents()
-        board.setString(output, forType: .string)
-      }
+    let editID = serial
+    show(.copied)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
+      if self.serial == editID && self.page == .copied { self.close() }
+    }
+  }
+  func apply() {
+    if page == .copy || !editable {
+      copyResult()
+      return
+    }
+    if proof {
+      proofReplacement = output
       close()
       return
     }
@@ -455,27 +470,19 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
       return
     }
     panel.orderOut(nil)
-    if target.selection.range == nil {
-      // Never pull another app out of the foreground to finish a stale edit.
-      guard Focus.eligible(target.host) else {
-        show(.copy)
-        return
-      }
-      target.host.activate(options: [])
-      transferring = true
-      let editID = serial
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-        self.transferring = false
-        guard self.serial == editID else { return }
-        self.paste(into: target)
-      }
-    } else {
-      paste(into: target)
+    target.host.activate(options: [])
+    transferring = true
+    let editID = serial
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+      self.transferring = false
+      guard self.serial == editID else { return }
+      self.paste(into: target)
     }
   }
   private func paste(into target: Focus) {
     let board = NSPasteboard.general
-    guard target.valid(), let saved = Snapshot(board), let paste = CommandKey(kVK_ANSI_V),
+    guard target.editable, target.valid(), let saved = Snapshot(board),
+      let paste = CommandKey(kVK_ANSI_V),
       target.valid(), board.changeCount == saved.revision
     else {
       show(.copy)

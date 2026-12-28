@@ -5,8 +5,6 @@ extension Controller {
     var failure: NSString?
     rewrite(board, userData: nil, error: &failure)
   }
-  @objc private func proveGrammar() { if page == .choose { start(0) } }
-  @objc private func abortProof() { if service && preset == 0 { close() } }
   @MainActor func exercise() async {
     let dir = URL(fileURLWithPath: args.last!, isDirectory: true)
     func pause(_ ms: UInt64 = 100) async { try? await Task.sleep(nanoseconds: ms * 1_000_000) }
@@ -20,9 +18,9 @@ extension Controller {
       try! rep.representation(using: .png, properties: [:])!.write(
         to: dir.appendingPathComponent(name + ".png"))
     }
-    func press(_ code: UInt16, _ char: String = "") {
+    func press(_ code: UInt16, _ char: String = "", flags: NSEvent.ModifierFlags = []) {
       let e = NSEvent.keyEvent(
-        with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+        with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
         windowNumber: panel.windowNumber, context: nil, characters: char,
         charactersIgnoringModifiers: char, isARepeat: false, keyCode: code)!
       NSApp.sendEvent(e)
@@ -65,14 +63,19 @@ extension Controller {
     await shot("05-empty")
     clipboard()
     await shot("06-clipboard")
-    service = true
+    func editor() {
+      focus = Focus(
+        host: .current, element: nil, selection: Selection(sample, range: nil)!, editable: true,
+        source: .accessibility)
+    }
+    editor()
     show(.choose)
     await shot("06-bar-light")
     panel.appearance = NSAppearance(named: .darkAqua)
     await shot("07-bar-dark")
     panel.appearance = NSAppearance(named: .aqua)
-    service = true
     for i in 0...4 {
+      editor()
       begin(sample)
       if i == 4 {
         press(48)
@@ -88,8 +91,8 @@ extension Controller {
       if i == 1 { await shot("08-waiting") }
       await pause(350)
       if i == 0 {
-        precondition(returned?.contains("the files") == true)
-        returned = nil
+        precondition(proofReplacement?.contains("the files") == true)
+        proofReplacement = nil
         continue
       }
       precondition(page == .preview)
@@ -108,19 +111,43 @@ extension Controller {
         await pause(350)
       }
       press(36)
-      precondition(returned != nil)
-      returned = nil
+      precondition(proofReplacement != nil)
+      proofReplacement = nil
     }
-    service = false
-    close()
+    editor()
+    begin(sample)
+    start(1)
+    await pause(350)
+    press(8, "c", flags: .command)
+    precondition(
+      page == .copied && proofBoard.string(forType: .string) == output && proofReplacement == nil)
+    await shot("09-copied")
+    await pause(700)
+    precondition(!panel.isVisible)
     let board = NSPasteboard.withUniqueName()
     board.setString(sample, forType: .string)
-    perform(#selector(proveService(_:)), with: board, afterDelay: 0.08)
-    perform(#selector(proveGrammar), with: nil, afterDelay: 0.3)
-    perform(#selector(abortProof), with: nil, afterDelay: 2)
-    await pause(950)
-    precondition(board.string(forType: .string)?.contains("the files") == true)
+    let revision = board.changeCount
+    proveService(board)
+    precondition(!panel.isVisible && board.changeCount == revision)
+    await pause()
+    precondition(page == .choose && !editable)
+    press(18, "1")
+    await pause(350)
+    precondition(page == .copy && proofReplacement == nil)
+    await shot("09-service-read-only")
+    press(36)
+    precondition(page == .copied && proofBoard.string(forType: .string) == output)
+    precondition(board.changeCount == revision && proofReplacement == nil)
     board.releaseGlobally()
+    close()
+    focus = Focus(
+      host: .current, element: nil, selection: Selection(sample, range: nil)!, editable: false,
+      source: .accessibility)
+    begin(sample)
+    start(0)
+    await pause(350)
+    precondition(page == .copy && proofReplacement == nil)
+    close()
     clipboard()
     start(1)
     press(53)
@@ -132,11 +159,14 @@ extension Controller {
     precondition(page == .copy)
     await shot("11-copy")
     apply()
+    close()
+    editor()
     begin("નમસ્તે @Mira 👋 `code` https://example.org")
     start(0)
     await pause(350)
     precondition(page == .unchanged)
     await shot("12-unchanged")
+    close()
     begin(String(repeating: "teh a ", count: 1666) + "test")
     precondition(page == .choose && input.count == 10000)
     start(1)
@@ -160,6 +190,7 @@ extension Controller {
     precondition(page == .settings)
     toggle()
     precondition(!panel.isVisible)
+    proofBoard.releaseGlobally()
     print("UI checks passed")
     fflush(stdout)
     for _ in 0..<240 {
