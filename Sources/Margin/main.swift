@@ -1,284 +1,458 @@
-import SwiftUI
 import Carbon
+import SwiftUI
 
 let args = CommandLine.arguments
-let app=NSApplication.shared
-let delegate=Controller()
-app.delegate=delegate
+let app = NSApplication.shared
+let delegate = Controller()
+app.delegate = delegate
 app.run()
 
-class Controller:NSObject,NSApplicationDelegate,ObservableObject {
-    let mock=args.contains("--mock-api")
-    var proof:Bool {mock && args.contains("--verify")}
-    let prefs=UserDefaults.standard
-    var trusted:Bool {!proof && AXIsProcessTrusted()}
-    var provider:String {router ? "OpenRouter":"Anthropic"}
-    @Published var router=false {didSet {remember(router,"router");notice=""}}
-    @Published var model=Edit.models[0] {didSet {remember(model,"model")}}
-    @Published var shortcut=0 {didSet {remember(shortcut,"shortcut");bind()}}
-    @Published var floating=false {didSet {remember(floating,"floating");watch();resize()}}
-    @Published var block=Guardrail.excluded {didSet {remember(block,"block")}}
-    @Published var page=Page.welcome
-    @Published var clean=false
-    @Published var instruction=""
-    @Published var draft=""
-    @Published var notice=""
-    var typing=false
-    var problem=Problem.empty
-    var input="",output=""
-    var spans=[Span]()
-    var preset=0
-    var anchor=NSPoint.zero
-    var focus:Focus?
-    var service=false,returned:String?
-    var work:Task<Void,Never>?
-    var serial=0
-    var clipboardSnapshot:(Snapshot,Int)?
-    lazy var panel=Palette()
-    lazy var chip=Palette()
-    lazy var hotkey=Shortcut{[weak self] in self?.trigger()}
-    lazy var status=NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
-    var monitor:Any?, local:Any?, outside:Any?
-    var timer:Timer?
-    var chipFocus:Focus?
-    var demoKey=false
-    var key:String? {mock ? (demoKey ? "demo":nil):Vault.read(router)}
-    var sample:String {"I just wanted to check if we can send teh files to @Mira today."}
-    func remember(_ value:Any,_ name:String){if !mock {prefs.set(value,forKey:name)}}
-    func applicationDidFinishLaunching(_ n:Notification){
-        NSApp.setActivationPolicy(.accessory)
-        NSApp.servicesProvider=self
-        let icon=NSImage(size:NSSize(width:18,height:18),flipped:true){r in
-            let p=NSBezierPath()
-            for (x,y) in [(16,4),(10,9),(14,14)]{
-                p.move(to:NSPoint(x:2,y:y));p.line(to:NSPoint(x:x,y:y))
-            }
-            p.move(to:NSPoint(x:13,y:9));p.line(to:NSPoint(x:16,y:6))
-            p.lineWidth=2.2;p.lineCapStyle = .round
-            NSColor.black.setStroke();p.stroke()
-            return true
-        }
-        icon.isTemplate=true
-        status.button?.image=icon
-        status.button?.toolTip="Margin settings"
-        status.button?.setAccessibilityLabel("Margin settings")
-        status.button?.target=self
-        status.button?.action=#selector(toggle)
-        let button=NSButton(image:icon,target:self,action:#selector(chipClick))
-        button.bezelStyle = .circular
-        button.toolTip="Rewrite selection"
-        button.setAccessibilityLabel("Rewrite selection")
-        chip.contentView=button
-        if !mock {
-            router=prefs.bool(forKey:"router")
-            model=prefs.string(forKey:"model") ?? model
-            block=prefs.string(forKey:"block") ?? block
-            floating=prefs.bool(forKey:"floating")
-            shortcut=prefs.integer(forKey:"shortcut")
-        } else {bind()}
-        local=NSEvent.addLocalMonitorForEvents(matching:.keyDown){[weak self] event in
-            self?.handle(event) == true ? nil:event
-        }
-        outside=NSEvent.addGlobalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown]){[weak self] _ in
-            self?.hideChip()
-            if self?.panel.isVisible == true {self?.close()}
-        }
-        anchor=NSEvent.mouseLocation
-        if mock && args.contains("--idle-check") {
-            print("idle",getpid());fflush(stdout)
-            DispatchQueue.main.asyncAfter(deadline:.now()+24){self.quit()}
-            return
-        }
-        if proof {verify();return}
-        if key == nil {show(.welcome)}
+class Controller: NSObject, NSApplicationDelegate, ObservableObject {
+  let mock = args.contains("--mock-api")
+  var proof: Bool { mock && args.contains("--verify") }
+  let prefs = UserDefaults.standard
+  var trusted: Bool { !proof && AXIsProcessTrusted() }
+  var provider: String { router ? "OpenRouter" : "Anthropic" }
+  @Published var router = false {
+    didSet {
+      remember(router, "router")
+      notice = ""
     }
-    func bind(){notice=hotkey.bind(shortcut) ? "":"Shortcut in use"}
-    @objc func toggle(){
-        if panel.isVisible {close();return}
-        anchor=NSEvent.mouseLocation
-        settings()
+  }
+  @Published var model = Edit.models[0] { didSet { remember(model, "model") } }
+  @Published var shortcut = 0 {
+    didSet {
+      remember(shortcut, "shortcut")
+      bind()
     }
-    func settings(){notice="";bind();draft="";show(.settings)}
-    func setup(){notice="";draft="";show(.key)}
-    func save(){
-        let value=draft.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !value.isEmpty else {notice="Enter a key.";resize();return}
-        guard mock || Vault.save(value,router) else {notice="Keychain unavailable.";resize();return}
-        demoKey=true
-        draft=""
-        notice=mock ? "Demo ready":"Key saved"
-        show(input.isEmpty ? .settings:.choose)
+  }
+  @Published var floating = false {
+    didSet {
+      remember(floating, "floating")
+      watch()
+      resize()
     }
-    func access(){
-        if !proof {
-            NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
-        }
-        close()
+  }
+  @Published var block = Guardrail.excluded { didSet { remember(block, "block") } }
+  @Published var page = Page.welcome
+  @Published var clean = false
+  @Published var instruction = ""
+  @Published var draft = ""
+  @Published var notice = ""
+  var presented = false
+  var typing = false
+  var problem = Problem.empty
+  var input = "", output = ""
+  var spans = [Span]()
+  var preset = 0
+  var anchor = NSPoint.zero
+  var focus: Focus?
+  var service = false, returned: String?
+  var work: Task<Void, Never>?
+  var serial = 0
+  var clipboardSnapshot: (Snapshot, Int)?
+  lazy var panel = Palette()
+  lazy var chip = Palette()
+  lazy var hotkey = Shortcut { [weak self] in self?.trigger() }
+  lazy var status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+  var monitor: Any?, local: Any?, outside: Any?
+  var timer: Timer?
+  var chipFocus: Focus?
+  var demoKey = false
+  var key: String? { mock ? (demoKey ? "demo" : nil) : Vault.read(router) }
+  var sample: String { "I just wanted to check if we can send teh files to @Mira today." }
+  func remember(_ value: Any, _ name: String) { if !mock { prefs.set(value, forKey: name) } }
+  func applicationDidFinishLaunching(_ n: Notification) {
+    NSApp.setActivationPolicy(.accessory)
+    NSApp.servicesProvider = self
+    let icon = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { r in
+      let p = NSBezierPath()
+      for (x, y) in [(16, 4), (10, 9), (14, 14)] {
+        p.move(to: NSPoint(x: 2, y: y))
+        p.line(to: NSPoint(x: x, y: y))
+      }
+      p.move(to: NSPoint(x: 13, y: 9))
+      p.line(to: NSPoint(x: 16, y: 6))
+      p.lineWidth = 2.2
+      p.lineCapStyle = .round
+      NSColor.black.setStroke()
+      p.stroke()
+      return true
     }
-    func quit(){restore();NSApp.terminate(nil)}
-    func applicationWillTerminate(_ notification:Notification){restore()}
-    func resize(){
-        DispatchQueue.main.async{[weak self] in
-            guard let self,let v=self.panel.contentView else {return}
-            self.panel.place(v.fittingSize,at:self.anchor)
-        }
+    icon.isTemplate = true
+    status.button?.image = icon
+    status.button?.toolTip = "Margin settings"
+    status.button?.setAccessibilityLabel("Margin settings")
+    status.button?.target = self
+    status.button?.action = #selector(toggle)
+    if !mock {
+      router = prefs.bool(forKey: "router")
+      model = prefs.string(forKey: "model") ?? model
+      block = prefs.string(forKey: "block") ?? block
+      floating = prefs.bool(forKey: "floating")
+      shortcut = prefs.integer(forKey: "shortcut")
+    } else {
+      bind()
     }
-    func show(_ next:Page){
-        hideChip()
-        typing=false
-        clean=false
-        page=next
-        let v=NSHostingView(rootView:Surface(m:self))
-        v.sizingOptions = [.intrinsicContentSize]
-        v.setFrameSize(v.fittingSize)
-        panel.contentView=v
-        panel.place(v.fittingSize,at:anchor)
-        let animate = !panel.isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && !proof
-        panel.alphaValue=animate ? 0:1
-        panel.makeKeyAndOrderFront(nil)
-        panel.makeFirstResponder(nil)
-        if animate {NSAnimationContext.runAnimationGroup{$0.duration=0.115;panel.animator().alphaValue=1}}
+    local = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+      self?.handle(event) == true ? nil : event
+    }
+    outside = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) {
+      [weak self] _ in
+      self?.hideChip()
+      if self?.presented == true { self?.close() }
+    }
+    anchor = NSEvent.mouseLocation
+    if mock && args.contains("--idle-check") {
+      print("idle", getpid())
+      fflush(stdout)
+      DispatchQueue.main.asyncAfter(deadline: .now() + 24) { self.quit() }
+      return
+    }
+    if proof {
+      verify()
+      return
+    }
+    if key == nil { show(.welcome) } else if !notice.isEmpty { show(.settings) }
+  }
+  func bind() {
+    if !Shortcut.choices.indices.contains(shortcut) {
+      shortcut = 0
+      return
+    }
+    notice = hotkey.bind(shortcut) ? "" : "Shortcut in use"
+  }
+  @objc func toggle() {
+    if panel.isVisible {
+      close()
+      return
+    }
+    anchor = NSEvent.mouseLocation
+    settings()
+  }
+  func settings() {
+    notice = ""
+    bind()
+    draft = ""
+    show(.settings)
+  }
+  func setup() {
+    notice = ""
+    draft = ""
+    show(.key)
+  }
+  func save() {
+    let value = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !value.isEmpty else {
+      notice = "Enter a key."
+      resize()
+      return
+    }
+    guard mock || Vault.save(value, router) else {
+      notice = "Keychain unavailable."
+      resize()
+      return
+    }
+    demoKey = true
+    draft = ""
+    notice = mock ? "Demo ready" : "Key saved"
+    show(input.isEmpty ? .settings : .choose)
+  }
+  func access() {
+    if !proof {
+      NSWorkspace.shared.open(
+        URL(
+          string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+    }
+    close()
+  }
+  func quit() {
+    restore()
+    NSApp.terminate(nil)
+  }
+  func applicationWillTerminate(_ notification: Notification) { restore() }
+  func resize() {
+    DispatchQueue.main.async { [weak self] in
+      guard let self, let v = self.panel.contentView else { return }
+      self.panel.place(v.fittingSize, at: self.anchor)
+    }
+  }
+  func show(_ next: Page) {
+    hideChip()
+    typing = false
+    clean = false
+    page = next
+    let v = NSHostingView(rootView: Surface(m: self))
+    v.sizingOptions = [.intrinsicContentSize]
+    v.setFrameSize(v.fittingSize)
+    panel.contentView = v
+    panel.place(v.fittingSize, at: anchor)
+    let animate =
+      !panel.isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && !proof
+    panel.alphaValue = animate ? 0 : 1
+    presented = true
+    panel.makeKeyAndOrderFront(nil)
+    panel.makeFirstResponder(nil)
+    if animate {
+      NSAnimationContext.runAnimationGroup {
+        $0.duration = 0.115
+        panel.animator().alphaValue = 1
+      }
+    }
+    resize()
+  }
+  func close() {
+    presented = false
+    serial += 1
+    work?.cancel()
+    panel.orderOut(nil)
+    panel.contentView = nil
+    input = ""
+    output = ""
+    draft = ""
+    instruction = ""
+    focus = nil
+    spans = []
+    notice = ""
+  }
+  func handle(_ event: NSEvent) -> Bool {
+    guard panel.isVisible else { return false }
+    if event.keyCode == 53 {
+      close()
+      return true
+    }
+    if event.modifierFlags.contains(.command) {
+      let actions = ["v": "paste:", "a": "selectAll:", "c": "copy:", "x": "cut:", "z": "undo:"]
+      if let action = actions[event.charactersIgnoringModifiers ?? ""] {
+        return NSApp.sendAction(Selector(action), to: nil, from: nil)
+      }
+      return false
+    }
+    if page == .choose && !typing {
+      if event.keyCode == 48 {
+        NotificationCenter.default.post(name: .init("MarginWrite"), object: nil)
+        return true
+      }
+      if let n = Int(event.characters ?? ""), (1...4).contains(n) {
+        start(n - 1)
+        return true
+      }
+    }
+    if page == .preview || page == .copy {
+      if event.keyCode == 49 {
+        clean.toggle()
         resize()
+        return true
+      }
+      if event.keyCode == 48 {
+        show(.choose)
+        return true
+      }
+      if [36, 76].contains(event.keyCode) {
+        apply()
+        return true
+      }
     }
-    func close(){
-        serial+=1
-        work?.cancel()
-        panel.orderOut(nil)
-        panel.contentView=nil
-        input="";output="";draft="";instruction="";focus=nil;spans=[];notice=""
+    return false
+  }
+  func prepareChip() {
+    let button = NSButton(image: status.button!.image!, target: self, action: #selector(chipClick))
+    button.bezelStyle = .circular
+    button.toolTip = "Rewrite selection"
+    button.setAccessibilityLabel("Rewrite selection")
+    chip.contentView = button
+  }
+  func watch() {
+    if let monitor {
+      NSEvent.removeMonitor(monitor)
+      self.monitor = nil
     }
-    func handle(_ event:NSEvent)->Bool{
-        guard panel.isVisible else {return false}
-        if event.keyCode==53 {close();return true}
-        if event.modifierFlags.contains(.command) {
-            let actions=["v":"paste:","a":"selectAll:","c":"copy:","x":"cut:","z":"undo:"]
-            if let action=actions[event.charactersIgnoringModifiers ?? ""] {return NSApp.sendAction(Selector(action),to:nil,from:nil)}
-            return false
+    hideChip()
+    guard floating && !proof else { return }
+    prepareChip()
+    monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp, .keyDown]) {
+      [weak self] e in
+      guard let self else { return }
+      self.hideChip()
+      guard e.type == .leftMouseUp, self.trusted, !self.panel.isVisible,
+        !Guardrail.skip(
+          NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "", secure: false,
+          automatic: true, block: self.block),
+        let f = Focus.current(), !f.text.isEmpty
+      else { return }
+      self.chipFocus = f
+      self.chip.place(NSSize(width: 32, height: 32), at: NSEvent.mouseLocation)
+      self.chip.orderFrontRegardless()
+      self.timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: false) { [weak self] _ in
+        self?.hideChip()
+      }
+    }
+  }
+  func hideChip() {
+    guard chipFocus != nil else { return }
+    chip.orderOut(nil)
+    timer?.invalidate()
+    chipFocus = nil
+  }
+  @objc func chipClick() {
+    guard let f = chipFocus, f.valid() else {
+      hideChip()
+      return
+    }
+    trigger()
+  }
+  func trigger() {
+    if panel.isVisible && page != .welcome {
+      panel.makeKeyAndOrderFront(nil)
+      return
+    }
+    guard !service, clipboardSnapshot == nil, !IsSecureEventInputEnabled(),
+      !Guardrail.skip(
+        NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "", secure: false,
+        automatic: false)
+    else { return }
+    anchor = NSEvent.mouseLocation
+    guard trusted else {
+      show(.denied)
+      return
+    }
+    guard let f = Focus.current() else {
+      show(.empty)
+      return
+    }
+    focus = f
+    begin(f.text)
+  }
+  func clipboard() {
+    guard !service else { return }
+    focus = nil
+    begin(mock ? sample : NSPasteboard.general.string(forType: .string) ?? "")
+  }
+  func begin(_ s: String) {
+    input = ""
+    do { try Edit.validate(s) } catch {
+      problem = error as? Problem ?? .empty
+      show(problem == .empty ? .empty : .failure)
+      return
+    }
+    input = s
+    if key == nil { setup() } else { show(.choose) }
+  }
+  @objc func rewrite(
+    _ b: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>
+  ) {
+    guard !service, !panel.isVisible || page == .welcome,
+      proof
+        || (!IsSecureEventInputEnabled() && !Focus.secure
+          && !Guardrail.skip(
+            NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "", secure: false,
+            automatic: false))
+    else { return }
+    anchor = NSEvent.mouseLocation
+    service = true
+    defer {
+      service = false
+      returned = nil
+    }
+    serviceEdit(b) { s in
+      begin(s)
+      let deadline = Date().addingTimeInterval(105)
+      while panel.isVisible && Date() < deadline {
+        if let e = NSApp.nextEvent(
+          matching: .any, until: Date().addingTimeInterval(0.08), inMode: .default, dequeue: true)
+        {
+          NSApp.sendEvent(e)
         }
-        if page == .choose && !typing {
-            if event.keyCode==48 {NotificationCenter.default.post(name:.init("MarginWrite"),object:nil);return true}
-            if let n=Int(event.characters ?? ""),(1...4).contains(n){start(n-1);return true}
-        }
-        if page == .preview || page == .copy {
-            if event.keyCode==49 {clean.toggle();resize();return true}
-            if event.keyCode==48 {show(.choose);return true}
-            if [36,76].contains(event.keyCode){apply();return true}
-        }
-        return false
+        NSApp.updateWindows()
+      }
+      if panel.isVisible { close() }
+      return returned
     }
-    func watch(){
-        if let monitor {NSEvent.removeMonitor(monitor);self.monitor=nil}
-        hideChip()
-        guard floating && !proof else {return}
-        monitor=NSEvent.addGlobalMonitorForEvents(matching:[.leftMouseUp,.keyDown]){[weak self] e in
-            guard let self else {return}
-            self.hideChip()
-            guard e.type == .leftMouseUp, self.trusted, !self.panel.isVisible,
-                  !Guardrail.skip(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "",secure:false,automatic:true,block:self.block),
-                  let f=Focus.current(),!f.text.isEmpty else {return}
-            self.chipFocus=f
-            self.chip.place(NSSize(width:32,height:32),at:NSEvent.mouseLocation)
-            self.chip.orderFrontRegardless()
-            self.timer=Timer.scheduledTimer(withTimeInterval:5,repeats:false){[weak self] _ in self?.hideChip()}
+  }
+  func start(_ i: Int) {
+    guard page != .waiting, i != 4 || !instruction.trimmingCharacters(in: .whitespaces).isEmpty
+    else { return }
+    guard let key else {
+      setup()
+      return
+    }
+    preset = i
+    let edit = Edit(input, i, instruction)
+    serial += 1
+    let id = serial
+    show(.waiting)
+    work = Task { @MainActor in
+      do {
+        let s = try await edit.run(key: key, model: model, router: router, mock: mock)
+        guard id == serial else { return }
+        output = s
+        if s == input {
+          show(.unchanged)
+          return
         }
-    }
-    func hideChip(){chip.orderOut(nil);timer?.invalidate();chipFocus=nil}
-    @objc func chipClick(){
-        guard let f=chipFocus,f.valid() else {hideChip();return}
-        trigger()
-    }
-    func trigger(){
-        if panel.isVisible {panel.makeKeyAndOrderFront(nil);return}
-        guard !service,clipboardSnapshot==nil,!IsSecureEventInputEnabled(),
-              !Guardrail.skip(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "",secure:false,automatic:false) else {return}
-        anchor=NSEvent.mouseLocation
-        guard trusted else {show(.denied);return}
-        guard let f=Focus.current() else {show(.empty);return}
-        focus=f
-        begin(f.text)
-    }
-    func clipboard(){
-        guard !service else {return}
-        focus=nil
-        begin(mock ? sample:NSPasteboard.general.string(forType:.string) ?? "")
-    }
-    func begin(_ s:String){
-        input=""
-        do {try Edit.validate(s)} catch {
-            problem=error as? Problem ?? .empty
-            show(problem == .empty ? .empty:.failure)
-            return
+        spans = Span.diff(input, s)
+        if i == 0 && (service || focus != nil) {
+          apply()
+        } else {
+          show(service || focus != nil ? .preview : .copy)
         }
-        input=s
-        if key == nil {setup()} else {show(.choose)}
+      } catch {
+        guard id == serial else { return }
+        problem = error as? Problem ?? Problem.network(error)
+        show(.failure)
+      }
     }
-    @objc func rewrite(_ b:NSPasteboard,userData:String?,error:AutoreleasingUnsafeMutablePointer<NSString?>) {
-        guard !service,!panel.isVisible,proof || (!IsSecureEventInputEnabled() &&
-              !Guardrail.skip(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "",secure:false,automatic:false)) else {return}
-        anchor=NSEvent.mouseLocation
-        service=true
-        defer {service=false;returned=nil}
-        serviceEdit(b){s in
-            begin(s)
-            let deadline=Date().addingTimeInterval(105)
-            while panel.isVisible && Date()<deadline {
-                if let e=NSApp.nextEvent(matching:.any,until:Date().addingTimeInterval(0.08),inMode:.default,dequeue:true){NSApp.sendEvent(e)}
-                NSApp.updateWindows()
-            }
-            if panel.isVisible {close()}
-            return returned
-        }
+  }
+  func apply() {
+    if service {
+      returned = output
+      close()
+      return
     }
-    func start(_ i:Int){
-        guard page != .waiting, i != 4 || !instruction.trimmingCharacters(in:.whitespaces).isEmpty else {return}
-        guard let key else {setup();return}
-        preset=i
-        let edit=Edit(input,i,instruction)
-        serial+=1
-        let id=serial
-        show(.waiting)
-        work=Task { @MainActor in
-            do {
-                let s=try await edit.run(key:key,model:model,router:router,mock:mock)
-                guard id==serial else {return}
-                output=s
-                if s==input {show(.unchanged);return}
-                spans=Span.diff(input,s)
-                if i==0 && (service || focus != nil) {apply()}
-                else {show(service || focus != nil ? .preview:.copy)}
-            } catch {
-                guard id==serial else {return}
-                problem=error as? Problem ?? Problem.network(error)
-                show(.failure)
-            }
-        }
-    }
-    func apply(){
-        if service {returned=output;close();return}
-        if page == .copy {
-            if !proof {let board=NSPasteboard.general; board.clearContents();board.setString(output,forType:.string)}
-            close();return
-        }
-        panel.orderOut(nil)
-        let board=NSPasteboard.general
-        guard let target=focus,target.valid(),let saved=Snapshot(board),
-              let down=CGEvent(keyboardEventSource:nil,virtualKey:CGKeyCode(kVK_ANSI_V),keyDown:true),
-              let up=CGEvent(keyboardEventSource:nil,virtualKey:CGKeyCode(kVK_ANSI_V),keyDown:false) else {
-            show(.copy);return
-        }
+    if page == .copy {
+      if !proof {
+        let board = NSPasteboard.general
         board.clearContents()
-        guard board.setString(output,forType:.string) else {
-            saved.restore(board,ifOwned:board.changeCount);show(.copy);return
-        }
-        clipboardSnapshot=(saved,board.changeCount)
-        down.flags = .maskCommand;up.flags = .maskCommand
-        down.postToPid(target.pid);up.postToPid(target.pid)
-        close()
-        DispatchQueue.main.asyncAfter(deadline:.now()+0.55){self.restore()}
+        board.setString(output, forType: .string)
+      }
+      close()
+      return
     }
-    func restore(){
-        if let (saved,version)=clipboardSnapshot {saved.restore(.general,ifOwned:version)}
-        clipboardSnapshot=nil
+    panel.orderOut(nil)
+    let board = NSPasteboard.general
+    guard let target = focus, target.valid(), let saved = Snapshot(board),
+      let down = CGEvent(
+        keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: true),
+      let up = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: false)
+    else {
+      show(.copy)
+      return
     }
-    func verify(){print("ready");fflush(stdout);Task { @MainActor in await exercise() }}
+    guard target.valid(), board.changeCount == saved.revision else {
+      show(.copy)
+      return
+    }
+    board.clearContents()
+    guard board.setString(output, forType: .string) else {
+      saved.restore(board, ifOwned: board.changeCount)
+      show(.copy)
+      return
+    }
+    clipboardSnapshot = (saved, board.changeCount)
+    down.flags = .maskCommand
+    up.flags = .maskCommand
+    down.postToPid(target.pid)
+    up.postToPid(target.pid)
+    close()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { self.restore() }
+  }
+  func restore() {
+    if let (saved, version) = clipboardSnapshot { saved.restore(.general, ifOwned: version) }
+    clipboardSnapshot = nil
+  }
+  func verify() {
+    print("ready")
+    fflush(stdout)
+    Task { @MainActor in await exercise() }
+  }
 }

@@ -22,3 +22,8 @@ First use. I wanted to toggle reading without the mouse, restore default exclusi
 ## Round 4
 Designer. 1. Excess blocklist height 2. inconsistent example separator 3. no field summary for clipboard 4. generic empty heading 5. all errors share heading 6. lengthy AX explanation 7. clean toggle discoverability 8. tab naming 9. keyboard hints in custom field 10. close hit target.
 First use. Setup and first edit make sense. I wanted a way to identify the copied passage before sharing, and wondered about Services when welcome is open. R5 adds a one-line preview, adapts those labels and hit areas and permits the first service invocation. Recheck clipboard revision and field before paste. Permission checks now also inspect AX secure roles during Services when available.
+
+## Round 5
+Designer. 1. Large diff opens on deleted wall 2. cropped scroll edge 3. tiny toggle 4. light clipboard preview 5. demo sample repetition 6. no clean state hint on long text 7. service-only clipboard affordance 8. overly wide body at full length 9. excessive long delta risk 10. field preview truncation.
+First use. I can identify the clipboard source now, but the 10,000-character example shows only struck text until I scroll. Start long passages in clean reading mode and explain Space. Keep the source preview to one line for privacy. Preserve scroll and resizing. Apple form controls stay native.
+Protocol review also caught that disabled thinking is model-specific. R6 needs request fixture corrections.
