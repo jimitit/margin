@@ -1,7 +1,7 @@
 # Margin
 
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-24292f)
-[![Universal DMG 854.432 KB](https://img.shields.io/badge/Universal_DMG-854.432_KB-09695c)](https://github.com/jimitit/margin/releases/download/v0.1.1/Margin.dmg)
+[![Universal DMG · Tiny (854 KB)](https://img.shields.io/badge/Universal_DMG-Tiny_%28854_KB%29-09695c)](https://github.com/jimitit/margin/releases/download/v0.1.1/Margin.dmg)
 [![Idle RAM 16.1875 MiB](https://img.shields.io/badge/Idle_RAM-16.1875_MiB-09695c)](#why-margin)
 [![Zero Dependencies](https://img.shields.io/badge/Zero_Dependencies-24292f)](Package.swift)
 [![MIT License](https://img.shields.io/badge/MIT_License-24292f)](LICENSE)
@@ -22,10 +22,10 @@ The entire universal download fits in **under 1 MB**. Margin runs in the menu ba
 
 | Footprint | Measured size or usage |
 | --- | --- |
-| Universal `Margin.dmg` | **854.432 KB** · 854,432 bytes |
-| Universal `Margin.app` | **1,264.134 KB** · 1,264,134 bytes |
-| Apple silicon · arm64 | 657.926 KB app · 561.488 KB executable |
-| Intel · x86_64 | 682.150 KB app · 585.712 KB executable |
+| Universal `Margin.dmg` | **854 KB** · 854,432 bytes |
+| Universal `Margin.app` | **1,264 KB** · 1,264,134 bytes |
+| Apple silicon · arm64 | 658 KB app · 561 KB executable |
+| Intel · x86_64 | 682 KB app · 586 KB executable |
 | Idle memory | **16.1875 MiB** physical footprint · 32.58 MiB resident (RSS) |
 | Idle CPU | **0.0%** median · 0.0–0.1% observed |
 | Implementation | 100% native Swift · AppKit + SwiftUI · zero Electron · zero third-party packages |
