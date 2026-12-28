@@ -1,0 +1,16 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+UNIVERSAL="${UNIVERSAL:-1}" ./build
+stage=$(mktemp -d "${TMPDIR:-/tmp}/margin.XXXXXXXX")
+trap 'rm -rf "$stage"' EXIT
+mkdir "$stage/image"
+ditto dist/Margin.app "$stage/image/Margin.app"
+ln -s /Applications "$stage/image/Applications"
+./bounded 120 hdiutil create -volname Margin -srcfolder "$stage/image" -format UDZO "$stage/Margin.dmg"
+if [[ "${SIGN_IDENTITY:-}" == "Developer ID Application:"* ]]; then
+  ./bounded 60 codesign --timestamp --sign "$SIGN_IDENTITY" "$stage/Margin.dmg"
+  codesign --verify "$stage/Margin.dmg"
+fi
+mv -f "$stage/Margin.dmg" dist/Margin.dmg
+ls -lh dist/Margin.dmg

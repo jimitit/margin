@@ -1,0 +1,41 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+if [[ -d /Applications/Xcode.app/Contents/Developer ]]; then export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer; fi
+
+mkdir -p dist
+stage=$(mktemp -d dist/.build.XXXXXXXX)
+trap 'rm -rf "$stage"' EXIT
+app="$stage/Margin.app"
+mkdir -p "$app/Contents/"{MacOS,Resources}
+binary="$app/Contents/MacOS/Margin"
+if [[ "${UNIVERSAL:-0}" == 1 ]]; then
+  slices=()
+  for arch in arm64 x86_64; do
+    args=(-c release --triple "$arch-apple-macosx14.0" --scratch-path ".build/$arch")
+    ./bounded 420 swift build "${args[@]}"
+    slices+=("$(swift build "${args[@]}" --show-bin-path)/Margin")
+  done
+  lipo -create "${slices[@]}" -output "$binary"
+else
+  ./bounded 420 swift build -c release
+  install -m755 "$(swift build -c release --show-bin-path)/Margin" "$binary"
+fi
+strip -x "$binary"
+cp Info.plist "$app/Contents/"
+cp Artwork/Margin.icns "$app/Contents/Resources/"
+SIGN_ID="${SIGN_IDENTITY:--}"
+if [[ "$SIGN_ID" == "Developer ID Application:"* ]]; then
+  ./bounded 60 codesign --force --options runtime --timestamp --sign "$SIGN_ID" "$app"
+else
+  ./bounded 60 codesign --force --sign "$SIGN_ID" "$app"
+fi
+codesign --verify --strict "$app"
+codesign -dvv "$app" 2>&1 | grep -E "^(Authority|Signature)="
+# A return type would hide the Service from read-only selections.
+if plutil -extract NSServices.0.NSReturnTypes xml1 -o - "$app/Contents/Info.plist" >/dev/null 2>&1; then
+  echo "Rewrite with Margin must be a send-only Service" >&2
+  exit 1
+fi
+if [[ -e dist/Margin.app ]]; then mv dist/Margin.app "$stage/previous.app"; fi
+mv "$app" dist/Margin.app

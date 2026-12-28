@@ -1,0 +1,17 @@
+.proof/
+.build/
+.dispatch-screenshots/
+dist/
+.DS_Store
+.swiftpm/
+.env
+.env.*
+*.p12
+*.p8
+*.pem
+*.key
+*.cer
+*.mobileprovision
+*.dmg
+*.app/
+xcuserdata/
