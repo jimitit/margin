@@ -1,0 +1,5 @@
+.proof/
+.build/
+.dispatch-screenshots/
+dist/
+.DS_Store
