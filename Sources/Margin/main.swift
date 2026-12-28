@@ -349,21 +349,30 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     transferring = true
     Task { @MainActor in
       defer { transferring = false }
-      let captured = await captureCopy(on: .general) {
-        guard let copy = CommandKey(kVK_ANSI_C), Focus.eligible(host), !Focus.secure else {
+      let origin = SourceWindow(host)
+      await CommandKey.waitForRelease()
+      guard origin.active(in: host) else { return }
+      let captured = await captureCopy(
+        on: .general,
+        retry: { revision in
+          origin.pressCopy(in: host, revision: revision)
+        }
+      ) {
+        guard let copy = CommandKey(kVK_ANSI_C), origin.active(in: host) else {
           return false
         }
         copy.send(to: host.processIdentifier)
         return true
       }
-      guard Focus.eligible(host), !Focus.secure else { return }
+      guard origin.active(in: host) else { return }
       guard let captured else {
         show(.empty)
         return
       }
-      guard let target = Focus.inspect(host, source: .commandCopy, supplied: captured) else {
+      guard var target = Focus.inspect(host, source: .commandCopy, supplied: captured) else {
         return
       }
+      target.origin = origin
       focus = target
       begin(captured.text)
     }
@@ -468,15 +477,22 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
       close()
       return
     }
-    guard !transferring, let target = focus, Focus.eligible(target.host) else {
+    guard !transferring, let target = focus, Focus.eligible(target.host),
+      target.origin?.active(in: target.host) != false
+    else {
       show(.copy)
       return
     }
     panel.orderOut(nil)
     target.host.activate(options: [])
+    if let window = target.origin?.window {
+      AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+    }
     transferring = true
     let editID = serial
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+    Task { @MainActor in
+      try? await Task.sleep(nanoseconds: 50_000_000)
+      await CommandKey.waitForRelease()
       self.transferring = false
       guard self.serial == editID else { return }
       self.paste(into: target)
@@ -500,7 +516,7 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     clipboardSnapshot = (saved, board.changeCount)
     paste.send(to: target.pid)
     close()
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { self.restore() }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) { self.restore() }
   }
   func restore() {
     if let (saved, version) = clipboardSnapshot { saved.restore(.general, ifOwned: version) }

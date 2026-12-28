@@ -59,20 +59,29 @@ struct Snapshot {
 
 /// Wait for a new clipboard generation. Never interpret the previous clipboard as a selection.
 @MainActor
-func captureCopy(on board: NSPasteboard, send: () -> Bool) async -> Selection? {
+func captureCopy(on board: NSPasteboard, retry: ((Int) -> Bool)? = nil, send: () -> Bool) async
+  -> Selection?
+{
   guard let saved = Snapshot(board), board.changeCount == saved.revision, send() else { return nil }
   var copied: Int?
   defer { if let copied { saved.restore(board, ifOwned: copied) } }
-  for _ in 0..<10 {
-    try? await Task.sleep(nanoseconds: 15_000_000)
-    let version = board.changeCount
-    guard version != saved.revision else { continue }
-    if let copied, copied != version { return nil }
-    copied = version
-    if let result = Selection(board.string(forType: .string), range: nil),
-      board.changeCount == version
-    {
-      return result
+  // Give the page 400 ms per attempt. A changed board, even without text, rules out a retry.
+  for attempt in 0...1 {
+    if attempt == 1 {
+      guard copied == nil, board.changeCount == saved.revision, let retry else { break }
+      if !retry(saved.revision) && board.changeCount == saved.revision { break }
+    }
+    for _ in 0..<20 {
+      try? await Task.sleep(nanoseconds: 20_000_000)
+      let version = board.changeCount
+      guard version != saved.revision else { continue }
+      if let copied, copied != version { return nil }
+      copied = version
+      if let result = Selection(board.string(forType: .string), range: nil),
+        board.changeCount == version
+      {
+        return result
+      }
     }
   }
   return nil

@@ -54,8 +54,13 @@ import Testing
 }
 
 @Test func syntheticEventsAreCommandOnly() throws {
+  #expect(kVK_ANSI_C == 0x08)
+  #expect(kVK_ANSI_V == 0x09)
   for key in [kVK_ANSI_C, kVK_ANSI_V] {
     let pair = try #require(CommandKey(key))
+    #expect(pair.down.type == .keyDown)
+    #expect(pair.up.type == .keyUp)
+    #expect(pair.up.getIntegerValueField(.keyboardEventKeycode) == Int64(key))
     #expect(pair.down.flags == .maskCommand)
     #expect(pair.up.flags == .maskCommand)
     #expect(pair.down.getIntegerValueField(.keyboardEventKeycode) == Int64(key))
@@ -85,4 +90,85 @@ import Testing
   }
   #expect(competing == nil)
   #expect(board.string(forType: .string) == "new copy")
+}
+
+@MainActor @Test func slowCanvasCopyRestoresOriginalWithoutRetry() async {
+  let board = NSPasteboard.withUniqueName()
+  defer { board.releaseGlobally() }
+  board.setString("prior", forType: .string)
+  let bullets = "• First item\n• Second item\n• ગુજરાતી"
+  var retried = false
+  let result = await captureCopy(
+    on: board,
+    retry: { _ in
+      retried = true
+      return false
+    }
+  ) {
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.30) {
+      board.clearContents()
+      board.setString(bullets, forType: .string)
+    }
+    return true
+  }
+  #expect(result?.text == bullets)
+  #expect(!retried)
+  #expect(board.string(forType: .string) == "prior")
+}
+
+@MainActor @Test func menuRetryOnlyAfterUnchangedClipboard() async {
+  let board = NSPasteboard.withUniqueName()
+  defer { board.releaseGlobally() }
+  board.setString("existing", forType: .string)
+  var attempts = 0
+  let result = await captureCopy(
+    on: board,
+    retry: { revision in
+      #expect(revision == board.changeCount)
+      attempts += 1
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+        board.clearContents()
+        board.setString("menu selection", forType: .string)
+      }
+      return true
+    }
+  ) { true }
+  #expect(attempts == 1)
+  #expect(result?.text == "menu selection")
+  #expect(board.string(forType: .string) == "existing")
+}
+
+@Test func physicalModifiersSettleBeforeDispatch() async {
+  var polls = 0
+  await CommandKey.waitForRelease {
+    polls += 1
+    return polls == 1 ? [.maskCommand, .maskControl, .maskShift, .maskAlternate] : .maskCommand
+  }
+  #expect(polls == 2)
+  polls = 0
+  await CommandKey.waitForRelease {
+    polls += 1
+    return .maskAlternate
+  }
+  #expect(polls == 10)
+}
+
+@Test func docsEditorNeedsPasteEvidence() {
+  #expect(
+    SourceWindow.isDocsEditor("https://docs.google.com/document/u/1/d/example/edit?tab=t.0#heading")
+  )
+  #expect(!SourceWindow.isDocsEditor("https://docs.google.com/document/d/example/preview"))
+  #expect(!SourceWindow.isDocsEditor("https://docs.google.com.example.org/document/d/example/edit"))
+  for source in [SelectionSource.service, .accessibility, .commandCopy] {
+    #expect(
+      source.editable(
+        trusted: true, role: "AXWebArea", settable: false, explicit: nil, canvasPaste: true)
+        == (source == .commandCopy))
+    #expect(
+      !source.editable(
+        trusted: true, role: "AXWebArea", settable: false, explicit: false, canvasPaste: true))
+    #expect(
+      !source.editable(
+        trusted: true, role: "AXWebArea", settable: false, explicit: nil, canvasPaste: false))
+  }
 }
