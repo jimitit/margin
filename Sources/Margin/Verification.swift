@@ -33,7 +33,26 @@ extension Controller {
       quit()
       return
     }
-    show(.welcome)
+    openGuide()
+    if args.contains("--onboarding-only") {
+      if !guide.installed { moveToApplications() }
+      await shot("14-onboarding")
+      guide.skipped = true
+      draft = "dummy"
+      testGrammar()
+      await guideTask?.value
+      precondition(guide.ready && guide.sentence == "The files are ready." && draft.isEmpty)
+      finishGuide()
+      precondition(!presented)
+      settings()
+      openGuide()
+      precondition(guide.saved && !guide.tested)
+      close()
+      print("Offline setup, test, finish and reopen passed")
+      fflush(stdout)
+      quit()
+      return
+    }
     await shot("01-first-launch")
     setup()
     await shot("02-keychain")
@@ -224,7 +243,8 @@ extension Controller {
       (dark ? NSColor(srgbRed: 0.10, green: 0.10, blue: 0.12, alpha: 1) : NSColor.white).setFill()
       NSRect(x: 0, y: 0, width: width, height: height).fill()
       NSGraphicsContext.current!.cgContext.draw(
-        capture.cgImage!, in: NSRect(
+        capture.cgImage!,
+        in: NSRect(
           x: (width - capture.pixelsWide) / 2, y: (height - capture.pixelsHigh) / 2,
           width: capture.pixelsWide, height: capture.pixelsHigh))
       NSGraphicsContext.restoreGraphicsState()

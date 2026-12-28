@@ -4,6 +4,8 @@ Margin is a native menu-bar utility for fixing selected text immediately or revi
 
 ## Install on macOS 14 or later
 
+Open Margin.dmg, drag Margin to Applications and launch it there. If you launch from the disk image or Downloads, **Move to Applications** copies the app, registers Services and relaunches it. You can eject the disk image afterward.
+
 With a Swift 5.10+ toolchain and a writable Applications folder, run from the checkout
 
 ```sh
@@ -14,10 +16,21 @@ The build uses the local **Margin Dev** signing identity when available and fall
 
 The default shortcut **⌃⌥R** (Control + Option + R) avoids Hard Reload in Slack and browsers. Choose ⌃⌥R, ⌥⌘R, ⌃⌥M, ⇧⌘E or Off from the menu-bar settings. The previous default migrates automatically. Other saved shortcuts and Off keep their meaning.
 
-- On first launch choose **Set up API key**. Paste an Anthropic key into the secure field and save to Keychain. To use OpenRouter, first select it in Settings and add its own key. The two entries use the Keychain service `in.jimit.Margin`. Remove them in Keychain Access.
+- The setup guide opens automatically on a new install without a key. Reopen it anytime from the menu bar → **Setup guide…**. Choose Anthropic or OpenRouter, enter your key and try **Test Fix Grammar**. This sends the editable example to the selected provider and may incur usage charges. Success saves the key in macOS Keychain and displays the correction. If three seconds elapse, retry or use **Set API key…** in settings. Remove provider keys in Keychain Access under `in.jimit.Margin`.
+- **Launch at login** is optional. If macOS requests approval, enable Margin in Login Items. Choose **Done — run in menu bar** to finish.
 - In System Settings → Keyboard → Keyboard Shortcuts → Services, enable **Rewrite with Margin** under Text if necessary. Select text in an editor, web page, PDF or message, then right-click → Services → Rewrite with Margin. The app menu also exposes Services in supporting hosts. Without Accessibility permission, Services offers Copy only. Hosts decide whether their selection menus include Services.
-- For the shortcut or optional selection button, add the installed app in Privacy & Security → Accessibility and relaunch. The button appears on mouse-up in supported apps. Edit the comma-separated bundle ID fragments to change its exclusions. Secure input and known password managers are separately guarded.
+- For the shortcut or optional selection button, choose **Allow Accessibility** and enable Margin in Privacy & Security → Accessibility. The guide checks for permission automatically. You can skip this for Services. The button appears on mouse-up in supported apps. Edit the comma-separated bundle ID fragments to change its exclusions. Secure input and known password managers are separately guarded.
 - Without permission or in an editor with incomplete selection support, copy a passage, open Margin → Edit clipboard, then Copy the result and paste with ⌘V. This explicit Copy replaces your clipboard.
+
+## Package a disk image
+
+Run `./package-dmg` to build `dist/Margin.dmg` with Margin and an Applications shortcut. The default local signature is for development. For distribution, use a Developer ID Application certificate and a [notarytool Keychain profile](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow). Replace the example identity and profile below.
+
+```sh
+SIGN_IDENTITY='Developer ID Application: Your Name (TEAMID)' ./package-dmg && xcrun notarytool submit dist/Margin.dmg --keychain-profile MarginNotary --wait
+```
+
+After Apple returns **Accepted**, run `xcrun stapler staple dist/Margin.dmg && xcrun stapler validate dist/Margin.dmg` before sharing. The Developer ID build enables hardened runtime and timestamps both signatures.
 
 ## Use
 

@@ -34,6 +34,8 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     }
   }
   @Published var block = Guardrail.excluded { didSet { remember(block, "block") } }
+  @Published var guide = Onboarding()
+  var guideTask: Task<Void, Never>?
   @Published var page = Page.welcome
   @Published var clean = false
   @Published var instruction = ""
@@ -108,7 +110,7 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     outside = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) {
       [weak self] _ in
       self?.hideChip()
-      if self?.presented == true { self?.close() }
+      if self?.presented == true && self?.page != .welcome { self?.close() }
     }
     anchor = NSEvent.mouseLocation
     if mock && args.contains("--idle-check") {
@@ -121,7 +123,14 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
       verify()
       return
     }
-    if key == nil { show(.welcome) } else if !notice.isEmpty { show(.settings) }
+    if Onboarding.shouldOpen(
+      completed: !mock && prefs.bool(forKey: "onboardingComplete"),
+      hasKey: key != nil || (!mock && Vault.read(!router) != nil))
+    {
+      openGuide()
+    } else if !notice.isEmpty {
+      show(.settings)
+    }
   }
   func bind() {
     if !Shortcut.choices.indices.contains(shortcut) {
@@ -194,6 +203,8 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     hideChip()
     typing = false
     clean = (next == .preview || next == .copy) && input.count > 1200
+    if page == .welcome && next != .welcome { clearGuide() }
+    panel.isMovableByWindowBackground = next == .welcome
     page = next
     let v = NSHostingView(rootView: Surface(m: self))
     v.sizingOptions = [.intrinsicContentSize]
@@ -214,7 +225,14 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     }
     resize()
   }
+  func clearGuide() {
+    guideTask?.cancel()
+    guideTask = nil
+    draft = ""
+    guide = Onboarding()
+  }
   func close() {
+    if page == .welcome { clearGuide() }
     presented = false
     serial += 1
     work?.cancel()

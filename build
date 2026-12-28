@@ -9,13 +9,19 @@ install -m755 .proof/dev/release/Margin "$app/Contents/MacOS/Margin"
 strip -x "$app/Contents/MacOS/Margin"
 cp Info.plist "$app/Contents/"
 cp Artwork/Margin.icns "$app/Contents/Resources/"
-SIGN_ID="-"
-identities=$(security find-identity -v -p codesigning)
-if grep -Fq '"Margin Dev"' <<< "$identities"; then
-  SIGN_ID="Margin Dev"
+SIGN_ID="${SIGN_IDENTITY:-}"
+if [[ -z "$SIGN_ID" ]]; then
+  SIGN_ID="-"
+  identities=$(security find-identity -v -p codesigning || true)
+  if grep -Fq '"Margin Dev"' <<< "$identities"; then SIGN_ID="Margin Dev"; fi
 fi
-./bounded 60 codesign --force --sign "$SIGN_ID" "$app"
+if [[ "$SIGN_ID" == "Developer ID Application:"* ]]; then
+  ./bounded 60 codesign --force --options runtime --timestamp --sign "$SIGN_ID" "$app"
+else
+  ./bounded 60 codesign --force --sign "$SIGN_ID" "$app"
+fi
 codesign --verify --strict "$app"
+codesign -dvv "$app" 2>&1 | grep -E "^(Authority|Signature)="
 # A return type would hide the Service from read-only selections.
 if plutil -extract NSServices.0.NSReturnTypes xml1 -o - "$app/Contents/Info.plist" >/dev/null 2>&1; then
   echo "Rewrite with Margin must be a send-only Service" >&2

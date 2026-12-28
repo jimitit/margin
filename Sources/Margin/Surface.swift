@@ -1,3 +1,4 @@
+import ServiceManagement
 import SwiftUI
 
 enum Page {
@@ -73,7 +74,7 @@ struct Surface: View {
       if m.page != .copied { Divider() }
       contents
     }
-    .padding(18).frame(width: 372, alignment: .leading)
+    .padding(18).frame(width: m.page == .welcome ? 436 : 372, alignment: .leading)
     .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 17))
     .overlay(RoundedRectangle(cornerRadius: 17).strokeBorder(Color.primary.opacity(0.14)))
     .tint(green)
@@ -155,18 +156,7 @@ struct Surface: View {
         primary(m.page == .copy ? "Copy  ↵" : "Replace  ↵", m.apply)
       }
     case .welcome:
-      Text(
-        "Select text, then right-click and choose Services → Rewrite with Margin"
-          + (Shortcut.bindings[m.shortcut].key == nil
-            ? "." : " or press " + Shortcut.choices[m.shortcut] + ".")
-      ).lineSpacing(3)
-      Text("Press 1 for instant fixes in editors. On read-only text, review and copy your edit.")
-        .foregroundStyle(.secondary)
-      HStack {
-        Button("Settings") { m.settings() }
-        Spacer()
-        primary("Set up API key", m.setup)
-      }
+      onboarding
     case .key:
       Text(
         m.mock
@@ -206,6 +196,7 @@ struct Surface: View {
         }
       }
       HStack {
+        Button("Setup guide…", action: m.openGuide)
         Button("Set API key…", action: m.setup)
         Spacer()
         Text(m.notice).font(.caption).foregroundStyle(.secondary)
@@ -289,5 +280,109 @@ struct OptionRow: View {
         green.opacity(hover ? 0.09 : 0), in: RoundedRectangle(cornerRadius: 8)
       ).contentShape(Rectangle())
     }.buttonStyle(.plain).onHover { hover = $0 }
+  }
+}
+
+extension Surface {
+  func step(_ number: Int, _ name: String, _ complete: Bool) -> some View {
+    HStack(spacing: 9) {
+      Image(systemName: complete ? "checkmark.circle.fill" : "\(number).circle")
+        .font(.system(size: 18)).foregroundStyle(complete ? .green : green)
+        .accessibilityLabel(complete ? "Step \(number) complete" : "Step \(number)")
+      Text(name).font(.headline)
+    }
+  }
+
+  var onboarding: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      step(1, "Install in Applications", m.guide.installed)
+      if !m.guide.installed {
+        Button("Move to Applications", action: m.moveToApplications).padding(.leading, 27)
+      }
+      Divider()
+      step(
+        2, m.guide.skipped && !m.guide.allowed ? "Accessibility skipped" : "Allow Accessibility",
+        m.guide.allowed)
+      if !m.guide.allowed {
+        VStack(alignment: .leading, spacing: 7) {
+          Text(
+            Shortcut.bindings[m.shortcut].key == nil
+              ? "Edit selected text in place."
+              : "Use " + Shortcut.choices[m.shortcut] + " to edit selected text in place."
+          ).foregroundStyle(.secondary)
+          Button("Allow Accessibility", action: m.allowAccess)
+          if !m.guide.skipped {
+            Button("Skip (Right-click Services still works)") { m.guide.skipped = true }
+              .buttonStyle(.plain).font(.callout).foregroundStyle(.secondary)
+          }
+        }.padding(.leading, 27).disabled(!m.guide.installed)
+      }
+      Divider()
+      step(3, "Connect and try Fix Grammar", m.guide.tested)
+      VStack(alignment: .leading, spacing: 9) {
+        Picker(
+          "Provider",
+          selection: Binding(
+            get: { m.router },
+            set: { value in
+              m.router = value
+              m.draft = ""
+              m.guide.saved = m.key != nil
+              m.guide.tested = false
+              m.guide.message = ""
+            })
+        ) {
+          Text("Anthropic").tag(false)
+          Text("OpenRouter").tag(true)
+        }.pickerStyle(.segmented).labelsHidden()
+        SecureField(
+          m.guide.saved ? "Saved in Keychain • enter to replace" : m.provider + " API key",
+          text: Binding(
+            get: { m.draft },
+            set: {
+              m.draft = $0
+              m.guide.tested = false
+            })
+        ).id(m.router)
+        Text(
+          m.mock
+            ? "Use a dummy key. This demo stays on your Mac."
+            : "Testing sends this sentence to " + m.provider
+              + " and saves a working key in Keychain."
+        )
+        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        TextField("Sentence to fix", text: $m.guide.sentence)
+        HStack {
+          Button(
+            m.guide.busy && m.guide.installed ? "Testing…" : "Test Fix Grammar",
+            action: m.testGrammar
+          )
+          .disabled((!m.guide.saved && m.draft.isEmpty) || m.guide.sentence.isEmpty)
+          if m.guide.tested { Text("Test passed").foregroundStyle(green) }
+        }
+      }.textFieldStyle(.roundedBorder).padding(.leading, 27).disabled(!m.guide.installed)
+      if !m.guide.message.isEmpty {
+        Text(m.guide.message).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+      }
+      Divider()
+      HStack {
+        if m.guide.approval {
+          Button("Approve in Login Items") { SMAppService.openSystemSettingsLoginItems() }
+        } else {
+          Toggle("Launch at login", isOn: Binding(get: { m.guide.login }, set: m.setLogin))
+            .disabled(!m.guide.installed)
+        }
+        Spacer()
+        primary("Done — run in menu bar", m.finishGuide).disabled(!m.guide.ready)
+      }
+    }
+    .disabled(m.guide.busy)
+    .task {
+      while !Task.isCancelled {
+        do { try await Task.sleep(for: .milliseconds(800)) } catch { return }
+        m.refreshGuide()
+      }
+    }
+    .onChange(of: m.guide) { _, _ in m.resize() }
   }
 }
