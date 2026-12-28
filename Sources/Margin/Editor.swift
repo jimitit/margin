@@ -27,7 +27,7 @@ struct Edit {
         "Shorten by about 40% without losing the point or ask."
     ]
     static let models = ["claude-sonnet-5-5","claude-haiku-5-5","claude-sonnet-5-6"]
-    static let literal = try! NSRegularExpression(pattern:#"```[\s\S]*?```|`[^`\n]*`|<[@#!][^>]+>|(?:https?://|www\.)[^\s<>`]+|[\w.+-]*@[\p{L}\p{M}\p{N}_.-]+[\p{L}\p{M}\p{N}_]|@[\w]|—"#)
+    static let literal = try! NSRegularExpression(pattern:#"```[\s\S]*?```|`[^`\n]*`|<[@#!][^>]+>|(?:https?://|www\.)[^\s<>`]+|(?<![\w.+-])[\w.+-]*@[\p{L}\p{M}\p{N}_.-]+[\p{L}\p{M}\p{N}_]|@[\w]|—"#)
     static func matches(_ s:String)->[String] {
         literal.matches(in:s,range:NSRange(s.startIndex...,in:s)).map{(s as NSString).substring(with:$0.range)}
     }
@@ -135,7 +135,8 @@ struct Span:Equatable {
     static func diff(_ old:String,_ new:String)->[Span] {
         func tokens(_ s:String)->[String] {
             let re = try! NSRegularExpression(pattern:#"[\p{L}\p{M}\p{N}_]+[ \t]*|\s+|\X"#)
-            return re.matches(in:s,range:NSRange(s.startIndex...,in:s)).map{(s as NSString).substring(with:$0.range)}
+            let ns=s as NSString
+            return re.matches(in:s,range:NSRange(s.startIndex...,in:s)).map{ns.substring(with:$0.range)}
         }
         let a=tokens(old), b=tokens(new)
         guard a.count*b.count < 2_000_000 else {return [Span(text:old,kind:-1),Span(text:new,kind:1)]}

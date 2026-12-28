@@ -14,3 +14,7 @@ Changes for r2 group spaces with words, grid-align pickers, name replacement, si
 ## Round 2
 Designer. 1. Clipped blocklist 2. switch alignment 3. double space after deletion 4. strikeout density 5. no clean reading 6. generic copy title 7. implicit clipboard overwrite 8. long delta 9. small preview controls 10. grammar action inaccurate on clipboard.
 First use. Tab reached the instruction field. I need to see exactly what will paste and understand why Copy appears. R3 adds a clean reading toggle, multi-line list, clearer copy disclosure, contextual action, tighter spacing and a service callback check. Repeated leak count matches r1.
+
+## Round 3
+Designer. 1. +1 chars 2. +0 noise 3. struck trailing spaces 4. underlined blanks 5. densely packed exclusions 6. lack of reset 7. subtle failure heading 8. small eye hit area 9. no shortcut for clean preview 10. setup placeholder lacks example.
+First use. I wanted to toggle reading without the mouse, restore default exclusions and know whether an error meant my text had changed. R4 adds Space, a larger target, readable default exclusions and reset, meaningful error titles and cleaner deltas. Keep provider-neutral setup hint to avoid real credential examples.

@@ -40,6 +40,8 @@ extension Controller {
         begin(" ")
         await shot("05-empty")
         clipboard()
+        service=true
+        show(.choose)
         await shot("06-bar-light")
         panel.appearance=NSAppearance(named:.darkAqua)
         await shot("07-bar-dark")
@@ -69,6 +71,22 @@ extension Controller {
             returned=nil
         }
         service=false
+        close()
+        let board=NSPasteboard.withUniqueName()
+        board.setString(sample,forType:.string)
+        let call=Timer.scheduledTimer(withTimeInterval:0.08,repeats:false){_ in
+            var failure:NSString?
+            self.rewrite(board,userData:nil,error:&failure)
+        }
+        _=Timer.scheduledTimer(withTimeInterval:0.3,repeats:false){_ in
+            if self.page == .choose {self.start(0)}
+        }
+        _=Timer.scheduledTimer(withTimeInterval:2,repeats:false){_ in
+            if self.service && self.preset==0 {self.close()}
+        }
+        await pause(800)
+        precondition(!call.isValid && board.string(forType:.string)?.contains("the files")==true)
+        board.releaseGlobally()
         clipboard()
         start(1)
         press(53)

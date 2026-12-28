@@ -17,6 +17,7 @@ struct Surface:View {
     @ObservedObject var m:Controller
     @Environment(\.colorScheme) var scheme
     @FocusState var writing:Bool
+    @State var clean=false
     var green:Color {scheme == .dark ? Color(red:0.42,green:0.89,blue:0.76):Color(red:0.02,green:0.38,blue:0.32)}
     var title:String {
         switch m.page {
@@ -27,7 +28,7 @@ struct Surface:View {
         case .settings:return "Margin"
         case .denied:return "Allow selection access"
         case .failure:return "Edit paused"
-        case .copy:return "Copy instead"
+        case .copy:return "Copy your edit"
         case .unchanged:return "No changes needed"
         case .empty:return "Select text to edit"
         }
@@ -59,7 +60,7 @@ struct Surface:View {
         case .choose:
             VStack(spacing:2){
                 ForEach(0..<4,id:\.self){i in
-                    OptionRow(i:i,green:green){m.start(i)}
+                    OptionRow(i:i,green:green,direct:m.service || m.focus != nil){m.start(i)}
                 }
             }
             HStack{
@@ -72,11 +73,11 @@ struct Surface:View {
         case .waiting:
             HStack{ProgressView().controlSize(.small);Text(m.mock ? "Editing offline…":"Editing with "+m.provider+"…");Spacer();Button("Cancel",action:m.close)}
         case .preview,.copy:
-            if m.page == .copy {Text("Automatic paste is unavailable. Copy the edit and paste it yourself.").foregroundStyle(.secondary)}
+            if m.page == .copy {Text("Copy replaces your clipboard. Paste the edit into your document with ⌘V.").foregroundStyle(.secondary)}
             ScrollView {
-                m.spans.reduce(Text("")){text,span in
+                (clean ? [Span(text:m.output,kind:0)]:m.spans).reduce(Text("")){text,span in
                     let t=Text(verbatim:span.text)
-                    if span.kind<0 {return text+t.foregroundColor(.secondary).strikethrough()+Text(" ")}
+                    if span.kind<0 {return text+t.foregroundColor(.secondary).strikethrough()+Text(span.text.last?.isWhitespace == true ? "":" ")}
                     if span.kind>0 {return text+t.foregroundColor(green).underline()}
                     return text+t
                 }.font(.system(size:15)).lineSpacing(5).frame(maxWidth:.infinity,alignment:.leading)
@@ -86,6 +87,7 @@ struct Surface:View {
             HStack{
                 Button("Change  ⇥"){m.show(.choose)}.buttonStyle(.plain)
                 Spacer()
+                Button(action:{clean.toggle()}){Image(systemName:clean ? "eye.slash":"eye")}.buttonStyle(.plain).help(clean ? "Show changes":"Read clean text").accessibilityLabel(clean ? "Show changes":"Read clean text")
                 Text(String(format:"%+d chars",m.output.count-m.input.count)).font(.caption).foregroundStyle(.secondary)
                 primary(m.page == .copy ? "Copy  ↵":"Replace  ↵",m.apply)
             }
@@ -111,10 +113,10 @@ struct Surface:View {
             }
             HStack{Button("Set API key…",action:m.setup);Spacer();Text(m.notice).font(.caption).foregroundStyle(.secondary)}
             Divider()
-            Toggle("Show button after selection",isOn:$m.floating).toggleStyle(.switch).controlSize(.small)
+            Toggle(isOn:$m.floating){Text("Show button after selection").frame(maxWidth:.infinity,alignment:.leading)}.toggleStyle(.switch).controlSize(.small)
             if m.floating {
                 Text("Skip bundle IDs containing these terms").font(.caption)
-                TextField("Comma-separated bundle IDs",text:$m.block)
+                TextField("Comma-separated bundle IDs",text:$m.block,axis:.vertical).lineLimit(3...3)
             }
             if !m.trusted {Button("How to enable Accessibility…"){m.show(.denied)}}
             Divider()
@@ -141,7 +143,7 @@ struct Surface:View {
     }
 }
 struct OptionRow:View {
-    let i:Int, green:Color, action:()->Void
+    let i:Int, green:Color, direct:Bool, action:()->Void
     @State var hover=false
     var body:some View{
         Button(action:action){
@@ -150,7 +152,7 @@ struct OptionRow:View {
                     .background(green.opacity(0.11),in:RoundedRectangle(cornerRadius:6)).foregroundStyle(green)
                 Text(Edit.names[i]).font(.system(size:14,weight:.medium))
                 Spacer()
-                Text(["Replace now","Team","Warm","−40%"][i]).font(.caption).foregroundStyle(.secondary)
+                Text([direct ? "Replace now":"Review","Team","Warm","−40%"][i]).font(.caption).foregroundStyle(.secondary)
             }.padding(7).background(green.opacity(hover ? 0.09:0),in:RoundedRectangle(cornerRadius:8)).contentShape(Rectangle())
         }.buttonStyle(.plain).onHover{hover=$0}
     }

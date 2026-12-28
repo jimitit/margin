@@ -33,7 +33,8 @@ class Controller:NSObject,NSApplicationDelegate,ObservableObject {
     var work:Task<Void,Never>?
     var serial=0
     var clipboardSnapshot:(Snapshot,Int)?
-    let panel=Palette(), chip=Palette()
+    lazy var panel=Palette()
+    lazy var chip=Palette()
     lazy var hotkey=Shortcut{[weak self] in self?.trigger()}
     lazy var status=NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
     var monitor:Any?, local:Any?, outside:Any?
@@ -82,6 +83,11 @@ class Controller:NSObject,NSApplicationDelegate,ObservableObject {
             if self?.panel.isVisible == true {self?.close()}
         }
         anchor=NSEvent.mouseLocation
+        if mock && args.contains("--idle-check") {
+            print("idle");fflush(stdout)
+            DispatchQueue.main.asyncAfter(deadline:.now()+24){self.quit()}
+            return
+        }
         if proof {verify();return}
         if key == nil {show(.welcome)}
     }
@@ -204,8 +210,8 @@ class Controller:NSObject,NSApplicationDelegate,ObservableObject {
         if key == nil {setup()} else {show(.choose)}
     }
     @objc func rewrite(_ b:NSPasteboard,userData:String?,error:AutoreleasingUnsafeMutablePointer<NSString?>) {
-        guard !service,!panel.isVisible,!IsSecureEventInputEnabled(),
-              !Guardrail.skip(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "",secure:false,automatic:false) else {return}
+        guard !service,!panel.isVisible,proof || (!IsSecureEventInputEnabled() &&
+              !Guardrail.skip(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "",secure:false,automatic:false)) else {return}
         anchor=NSEvent.mouseLocation
         service=true
         defer {service=false;returned=nil}

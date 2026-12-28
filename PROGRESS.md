@@ -19,3 +19,4 @@
 ## Phase 4
 - R1 UI passed after intrinsic sizing fix. Measured 461154 bundle bytes, 364560 executable, 0.264 s to status, 52244 KiB post-use RSS and 0.1% CPU. Leak scan needs investigation. Two review passes recorded in ISSUES.
 - R2 passed 6 tests and full UI route including Tab focus. 68768 KiB, 0.2%, 25.2M physical footprint. Inspected live picker, light palette and inline diff.
+- R3 full UI pass including the actual synchronous Service method on a private board, 0.324 s, 67572 KiB, 0.1% CPU. Captured timer Sendable warnings to fix. The only roots in r2 were three LNDaemonApplicationInterface XPC connections.
