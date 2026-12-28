@@ -12,7 +12,7 @@ struct SelectionTrigger: View {
   var body: some View {
     let dark = scheme == .dark
     let foreground: Color = dark ? Self.ink : .white
-    Button(action: action) {
+    ZStack {
       Circle()
         .fill(dark ? Color.white : Self.ink)
         .overlay(Circle().fill(foreground.opacity(hovering ? 0.09 : 0)))
@@ -27,7 +27,9 @@ struct SelectionTrigger: View {
         .frame(width: 30, height: 30)
         .contentShape(Circle())
     }
-    .buttonStyle(.plain)
+    .accessibilityElement(children: .ignore)
+    .accessibilityAddTraits(.isButton)
+    .accessibilityAction { action() }
     .accessibilityLabel("Rewrite selection")
     .help("Rewrite selection")
     .offset(y: hovering && !reduceMotion ? -1 : 0)
@@ -38,5 +40,20 @@ struct SelectionTrigger: View {
 }
 
 final class TriggerHost: NSHostingView<SelectionTrigger> {
+  // Keep the SwiftUI drawing and accessibility action, but route pointer clicks through
+  // AppKit. The source must still own keyboard focus when chipClick validates its selection.
+  private var pressed = false
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    bounds.contains(convert(point, from: superview)) ? self : nil
+  }
+  override var acceptsFirstResponder: Bool { false }
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+  override func mouseDown(with event: NSEvent) {
+    pressed = true
+  }
+  override func mouseUp(with event: NSEvent) {
+    defer { pressed = false }
+    guard pressed, bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+    rootView.action()
+  }
 }

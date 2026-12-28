@@ -58,7 +58,7 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
   var transferring = false
   var clipboardSnapshot: (Snapshot, Int)?
   lazy var panel = Palette()
-  lazy var chip = Palette()
+  lazy var chip = Palette.trigger()
   lazy var hotkey = Shortcut { [weak self] in self?.trigger() }
   lazy var status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
   var monitor: Any?, local: Any?, outside: Any?
@@ -109,6 +109,7 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     }
     outside = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) {
       [weak self] _ in
+      guard self?.isOverChip != true else { return }
       self?.hideChip()
       if self?.presented == true && self?.page != .welcome { self?.close() }
     }
@@ -290,6 +291,9 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     }
     return false
   }
+  var isOverChip: Bool {
+    chipFocus != nil && chip.isVisible && chip.frame.contains(NSEvent.mouseLocation)
+  }
   func prepareChip() {
     chip.hasShadow = false
     chip.acceptsMouseMovedEvents = true
@@ -306,6 +310,7 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp, .keyDown]) {
       [weak self] e in
       guard let self else { return }
+      if e.type == .leftMouseUp && self.isOverChip { return }
       self.hideChip()
       guard e.type == .leftMouseUp, self.trusted, !self.panel.isVisible, !self.transferring,
         self.clipboardSnapshot == nil,
