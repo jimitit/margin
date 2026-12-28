@@ -23,8 +23,33 @@ struct Selection {
   let text: String
   let range: CFRange?
 
+  // Docs can expose a whitespace sentinel in its hidden text area for a real canvas selection.
+  // Treat that as missing AX text, without stripping indentation or emoji joiners from real text.
+  static func usable(_ text: String?) -> String? {
+    guard let text,
+      text.unicodeScalars.contains(where: {
+        !$0.properties.isWhitespace && $0.properties.generalCategory != .format
+      })
+    else { return nil }
+    return text
+  }
+
+  // Docs' hidden text area can omit LF separators that are present in the clipboard.
+  // Permit only those omissions at capture. Validation later compares the exact AX snapshot.
+  static func docsCopyMatches(_ copied: String, observed: String) -> Bool {
+    var remaining = observed.utf8[...]
+    for byte in copied.utf8 {
+      if remaining.first == byte {
+        remaining = remaining.dropFirst()
+      } else if byte != 10 {
+        return false
+      }
+    }
+    return remaining.isEmpty
+  }
+
   init?(_ text: String?, range: CFRange?) {
-    guard let text, !text.isEmpty else { return nil }
+    guard let text = Self.usable(text) else { return nil }
     self.text = text
     self.range = range.flatMap { $0.location >= 0 && $0.length > 0 ? $0 : nil }
   }
@@ -203,13 +228,14 @@ struct Focus {
     else { return false }
     return protected(obj as! AXUIElement)
   }
-  static func current() -> Focus? {
+  static func current(trace: Bool = false) -> Focus? {
     guard let host = NSWorkspace.shared.frontmostApplication else { return nil }
-    return inspect(host, source: .accessibility)
+    return inspect(host, source: .accessibility, trace: trace)
   }
 
   static func inspect(
-    _ host: NSRunningApplication, source: SelectionSource, supplied: Selection? = nil
+    _ host: NSRunningApplication, source: SelectionSource, supplied: Selection? = nil,
+    trace: Bool = false
   ) -> Focus? {
     func withoutField(trusted: Bool) -> Focus? {
       supplied.map {
@@ -241,8 +267,13 @@ struct Focus {
       }
     }
     guard !result.secure, eligible(host) else { return nil }
+    if trace {
+      CaptureLog.record(
+        .ax, role: result.field.flatMap { attr($0, kAXRoleAttribute) as? String },
+        length: result.text?.utf16.count ?? 0)
+    }
     guard let field = result.field else { return withoutField(trusted: true) }
-    let text = result.text.flatMap { $0.isEmpty ? nil : $0 }
+    let text = Selection.usable(result.text)
     guard supplied != nil || text != nil else { return nil }
     let role = attr(field, kAXRoleAttribute) as? String
     var flag = DarwinBoolean(false)
@@ -254,19 +285,31 @@ struct Focus {
       explicit: attr(field, "AXEditable") as? Bool,
       canvasPaste: origin.docsEditor(containing: field)
         && origin.editItem("Paste") != nil)
-    let matches = supplied == nil || text == nil || supplied?.text == text
+    let matches: Bool
+    if let supplied, let text, supplied.text != text {
+      matches =
+        source == .commandCopy && origin.docsEditor(containing: field)
+        && Selection.docsCopyMatches(supplied.text, observed: text)
+    } else {
+      matches = true
+    }
     var range = CFRange()
     if let value = attr(field, kAXSelectedTextRangeAttribute),
       CFGetTypeID(value) == AXValueGetTypeID(), AXValueGetType(value as! AXValue) == .cfRange
     {
       _ = AXValueGetValue(value as! AXValue, .cfRange, &range)
     }
-    guard let selection = Selection(supplied?.text ?? text, range: text == nil ? nil : range) else {
+    guard let selection = Selection(text ?? supplied?.text, range: text == nil ? nil : range) else {
       return nil
     }
     return Focus(
       host: host, element: field, selection: selection, editable: writable && matches,
       source: source, origin: origin)
+  }
+
+  var needsCanvasCopy: Bool {
+    guard let element, let origin else { return false }
+    return origin.docsEditor(containing: element)
   }
 
   func valid(requireSelection: Bool = false) -> Bool {

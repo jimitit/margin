@@ -69,6 +69,7 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
   func applicationDidFinishLaunching(_ n: Notification) {
     NSApp.setActivationPolicy(.accessory)
     NSApp.servicesProvider = self
+    if !proof { CaptureLog.record(.launch) }
     let icon = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { r in
       let p = NSBezierPath()
       for (x, y) in [(16, 4), (10, 9), (14, 14)] {
@@ -332,13 +333,14 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         host.bundleIdentifier ?? "", secure: IsSecureEventInputEnabled(), automatic: false)
     else { return }
     anchor = NSEvent.mouseLocation
+    CaptureLog.record(.shortcut)
     guard trusted else {
       show(.denied)
       return
     }
     if panel.isVisible { close() }
     hideChip()
-    if let f = Focus.current(), f.pid == host.processIdentifier {
+    if let f = Focus.current(trace: true), f.pid == host.processIdentifier, !f.needsCanvasCopy {
       focus = f
       begin(f.text)
       return
@@ -349,21 +351,31 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
       defer { transferring = false }
       let origin = SourceWindow(host)
       await CommandKey.waitForRelease()
-      guard origin.active(in: host) else { return }
+      guard origin.active(in: host) else {
+        CaptureLog.record(.focusChanged)
+        return
+      }
       let captured = await captureCopy(
         on: .general,
         retry: { revision in
-          origin.pressCopy(in: host, revision: revision)
+          let pressed = origin.pressCopy(in: host, revision: revision)
+          CaptureLog.record(.menu, board: .general, menu: pressed)
+          return pressed
         }
       ) {
         guard let copy = CommandKey(kVK_ANSI_C), origin.active(in: host) else {
           return false
         }
+        CaptureLog.record(.copy, board: .general)
         copy.send(to: host.processIdentifier)
         return true
       }
-      guard origin.active(in: host) else { return }
+      guard origin.active(in: host) else {
+        CaptureLog.record(.focusChanged)
+        return
+      }
       guard let captured else {
+        CaptureLog.record(.empty)
         show(.empty)
         return
       }
@@ -383,6 +395,7 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     input = ""
     do { try Edit.validate(s) } catch {
       problem = error as? Problem ?? .empty
+      if !proof && problem == .empty { CaptureLog.record(.empty) }
       show(problem == .empty ? .empty : .failure)
       return
     }

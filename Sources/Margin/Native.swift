@@ -62,9 +62,16 @@ struct Snapshot {
 func captureCopy(on board: NSPasteboard, retry: ((Int) -> Bool)? = nil, send: () -> Bool) async
   -> Selection?
 {
-  guard let saved = Snapshot(board), board.changeCount == saved.revision, send() else { return nil }
+  guard let saved = Snapshot(board), board.changeCount == saved.revision else {
+    if board.name == .general { CaptureLog.record(.snapshotUnavailable, board: board) }
+    return nil
+  }
+  guard send() else { return nil }
   var copied: Int?
-  defer { if let copied { saved.restore(board, ifOwned: copied) } }
+  defer {
+    if board.name == .general { CaptureLog.record(.result, board: board) }
+    if let copied { saved.restore(board, ifOwned: copied) }
+  }
   // Give the page 400 ms per attempt. A changed board, even without text, rules out a retry.
   for attempt in 0...1 {
     if attempt == 1 {
