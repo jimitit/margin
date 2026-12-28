@@ -5,3 +5,6 @@
 - swift --version and SwiftPM 6.3.3. Default xcodebuild selects Command Line Tools and fails. DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer yields Xcode 26.5 (17F42) with sandbox FSEvents warnings. No system changes.
 - screencapture and leaks installed. Prefer a running app's NSView bitmap capture to avoid desktop data. No GNU timeout, using a process alarm.
 - Direct CLT XCTest import unavailable. Swift Testing via SwiftPM with normal compiler cache access chosen after sandbox cache failure. First probe wait expired during cold compilation. Removed unnecessary XCTest import, built Probe.app, open -n -W --args --mock-api succeeded and exited with 600×200 PNG.
+
+## Phase 1
+- Compared documented tools, sketched 22 interactions, selected Services plus AX. Valid plist, launched mock provider prototype with permission check, isolated pasteboard and cancellation test. Host registration still needs live host confirmation.
