@@ -1,0 +1,11 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+./bounded 420 swift build -c release
+app=dist/Margin.app
+mkdir -p "$app/Contents/"{MacOS,Resources}
+install -m755 .build/release/Margin "$app/Contents/MacOS/Margin"
+strip -x "$app/Contents/MacOS/Margin"
+cp Info.plist "$app/Contents/"
+cp Artwork/Margin.icns "$app/Contents/Resources/"
+codesign --force --sign - "$app"

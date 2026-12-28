@@ -8,3 +8,6 @@
 
 ## Phase 1
 - Compared documented tools, sketched 22 interactions, selected Services plus AX. Valid plist, launched mock provider prototype with permission check, isolated pasteboard and cancellation test. Host registration still needs live host confirmation.
+
+## Phase 2
+- Rendered three AppKit directions and chose the first after visual comparison. Generated ICNS.
