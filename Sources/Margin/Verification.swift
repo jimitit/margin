@@ -34,8 +34,8 @@ extension Controller {
     await shot("02-keychain")
     draft = "dummy"
     save()
-    for i in 0...4 { shortcut = i }
-    shortcut = 0
+    for i in Shortcut.choices.indices { shortcut = i }
+    shortcut = Shortcut.defaultIndex
     router = true
     for value in Edit.models { model = value }
     router = false

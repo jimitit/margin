@@ -201,7 +201,22 @@ struct CommandKey {
 
 class Shortcut {
   var ref: EventHotKeyRef?
-  static let choices = ["⇧⌘R", "⌥⌘R", "⇧⌘E", "⌃⌥R", "Off"]
+  static let bindings: [(label: String, key: Int?, modifiers: Int)] = [
+    ("⌃⌥R", kVK_ANSI_R, controlKey | optionKey),
+    ("⌥⌘R", kVK_ANSI_R, optionKey | cmdKey),
+    ("⌃⌥M", kVK_ANSI_M, controlKey | optionKey),
+    ("⇧⌘E", kVK_ANSI_E, shiftKey | cmdKey),
+    ("Off", nil, 0),
+  ]
+  static let choices = bindings.map(\.label)
+  static let defaultIndex = 0
+
+  static func restoredIndex(_ stored: Int?, legacy: Bool) -> Int {
+    guard let stored, choices.indices.contains(stored) else { return defaultIndex }
+    // Old indices 0 and 3 converge on Control-Option-R. Shift-Command-E moved to 3.
+    return legacy ? [0, 1, 3, 0, 4][stored] : stored
+  }
+
   init(_ action: @escaping () -> Void) {
     self.action = action
     var type = EventTypeSpec(
@@ -220,10 +235,11 @@ class Shortcut {
       UnregisterEventHotKey(ref)
       self.ref = nil
     }
-    if i == 4 { return true }
-    let flags = [shiftKey | cmdKey, optionKey | cmdKey, shiftKey | cmdKey, controlKey | optionKey]
+    guard Self.bindings.indices.contains(i) else { return false }
+    let binding = Self.bindings[i]
+    guard let key = binding.key else { return true }
     return RegisterEventHotKey(
-      UInt32(i == 2 ? kVK_ANSI_E : kVK_ANSI_R), UInt32(flags[i]),
+      UInt32(key), UInt32(binding.modifiers),
       EventHotKeyID(signature: 0x4D52_474E, id: 1), GetApplicationEventTarget(), 0, &ref) == noErr
   }
 }

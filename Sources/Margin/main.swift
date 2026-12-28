@@ -20,7 +20,7 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     }
   }
   @Published var model = Edit.models[0] { didSet { remember(model, "model") } }
-  @Published var shortcut = 0 {
+  @Published var shortcut = Shortcut.defaultIndex {
     didSet {
       remember(shortcut, "shortcut")
       bind()
@@ -94,7 +94,10 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
       model = prefs.string(forKey: "model") ?? model
       block = prefs.string(forKey: "block") ?? block
       floating = prefs.bool(forKey: "floating")
-      shortcut = prefs.integer(forKey: "shortcut")
+      shortcut = Shortcut.restoredIndex(
+        prefs.object(forKey: "shortcut") as? Int,
+        legacy: prefs.integer(forKey: "shortcutVersion") < 2)
+      prefs.set(2, forKey: "shortcutVersion")
     } else {
       bind()
     }
@@ -121,7 +124,7 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
   }
   func bind() {
     if !Shortcut.choices.indices.contains(shortcut) {
-      shortcut = 0
+      shortcut = Shortcut.defaultIndex
       return
     }
     notice = hotkey.bind(shortcut) ? "" : "Shortcut in use"

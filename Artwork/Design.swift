@@ -48,7 +48,7 @@ render(1110,490,"Artwork/Studies.png"){
  label(["Tab   Change                  ↵   Replace","After        Can we ship?","+ Let me know     ↵ APPLY"][i],36,234,15,tint)
  plate(24,174)
  label(["Margin","Preferences","CONFIG"][i],36,155,19,tint)
- label(["Shortcut                       ⇧⌘R","1. Keyboard     ⇧⌘R","KEYS       CMD SHIFT R"][i],36,113,15)
+ label(["Shortcut                       ⌃⌥R","1. Keyboard     ⌃⌥R","KEYS       CTRL OPT R"][i],36,113,15)
  label(["Selection button           Off","2. Selection      Off","BUBBLE     OFF"][i],36,80,15)
  label("Quit",36,43,14)
  NSGraphicsContext.current!.cgContext.translateBy(x:247,y:100)

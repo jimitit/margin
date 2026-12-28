@@ -157,7 +157,8 @@ struct Surface: View {
     case .welcome:
       Text(
         "Select text, then right-click and choose Services → Rewrite with Margin"
-          + (m.shortcut == 4 ? "." : " or press " + Shortcut.choices[m.shortcut] + ".")
+          + (Shortcut.bindings[m.shortcut].key == nil
+            ? "." : " or press " + Shortcut.choices[m.shortcut] + ".")
       ).lineSpacing(3)
       Text("Press 1 for instant fixes in editors. On read-only text, review and copy your edit.")
         .foregroundStyle(.secondary)
@@ -200,7 +201,7 @@ struct Surface: View {
         GridRow {
           Text("Shortcut")
           Picker("Shortcut", selection: $m.shortcut) {
-            ForEach(0..<5, id: \.self) { Text(Shortcut.choices[$0]).tag($0) }
+            ForEach(Shortcut.choices.indices, id: \.self) { Text(Shortcut.choices[$0]).tag($0) }
           }.labelsHidden()
         }
       }
