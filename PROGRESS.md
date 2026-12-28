@@ -11,3 +11,7 @@
 
 ## Phase 2
 - Rendered three AppKit directions and chose the first after visual comparison. Generated ICNS.
+
+## Phase 3
+- Added literal protection, Messages and OpenRouter codecs, deterministic provider, word diff, Keychain and AX range checks.
+- Integrated keyboard palette, chip, status settings, Keychain form and mock UI runner. Release build clean. Six suites of Swift Testing cases pass, 22 real panel captures and keyboard assertions completed in r1.

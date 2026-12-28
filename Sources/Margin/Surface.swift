@@ -1,0 +1,154 @@
+import SwiftUI
+
+enum Page {case welcome,key,choose,waiting,preview,settings,denied,failure,copy,unchanged,empty}
+struct Mark:Shape {
+    func path(in r:CGRect)->Path {
+        var p=Path()
+        for (x,y) in [(0.95,0.2),(0.60,0.5),(0.82,0.8)]{
+            p.move(to:CGPoint(x:0.06*r.width,y:y*r.height))
+            p.addLine(to:CGPoint(x:x*r.width,y:y*r.height))
+        }
+        p.move(to:CGPoint(x:r.width*0.75,y:r.height*0.49))
+        p.addLine(to:CGPoint(x:r.width*0.95,y:r.height*0.31))
+        return p
+    }
+}
+struct Surface:View {
+    @ObservedObject var m:Controller
+    @Environment(\.colorScheme) var scheme
+    @FocusState var writing:Bool
+    var green:Color {scheme == .dark ? Color(red:0.42,green:0.89,blue:0.76):Color(red:0.02,green:0.38,blue:0.32)}
+    var title:String {
+        switch m.page {
+        case .choose:return "Rewrite"
+        case .preview,.waiting:return Edit.names[m.preset]
+        case .welcome:return "Welcome to Margin"
+        case .key:return "Connect "+m.provider
+        case .settings:return "Margin"
+        case .denied:return "Allow selection access"
+        case .failure:return "Edit paused"
+        case .copy:return "Copy instead"
+        case .unchanged:return "No changes needed"
+        case .empty:return "Select text to edit"
+        }
+    }
+    var body:some View {
+        VStack(alignment:.leading,spacing:14){
+            HStack(spacing:9){
+                Mark().stroke(green,style:StrokeStyle(lineWidth:2.4,lineCap:.round)).frame(width:19,height:19)
+                Text(title).font(.system(size:15,weight:.semibold))
+                Spacer()
+                if m.page == .choose {Text("\(m.input.count) characters").foregroundStyle(.secondary).font(.caption)}
+                if m.mock && [.settings,.welcome,.key].contains(m.page){Text("OFFLINE DEMO").font(.system(size:10,weight:.semibold)).foregroundStyle(green)}
+                Button(action:m.close){Image(systemName:"xmark.circle.fill").font(.system(size:16)).foregroundStyle(.secondary)}
+                    .buttonStyle(.plain).help("Close (Esc)").accessibilityLabel("Close")
+            }
+            Divider()
+            contents
+        }
+        .padding(18).frame(width:372,alignment:.leading)
+        .background(Color(nsColor:.windowBackgroundColor),in:RoundedRectangle(cornerRadius:17))
+        .overlay(RoundedRectangle(cornerRadius:17).strokeBorder(Color.primary.opacity(0.14)))
+        .tint(green)
+        .onChange(of:m.page){_,_ in writing=false}
+        .onChange(of:writing){_,v in m.typing=v}
+    }
+    @ViewBuilder var contents:some View{
+        switch m.page {
+        case .choose:
+            VStack(spacing:2){
+                ForEach(0..<4,id:\.self){i in
+                    OptionRow(i:i,green:green){m.start(i)}
+                }
+            }
+            HStack{
+                Image(systemName:"pencil").foregroundStyle(green)
+                TextField("Or type an instruction…",text:$m.instruction)
+                    .textFieldStyle(.plain).focused($writing).onSubmit{m.start(4)}.accessibilityLabel("Custom instruction")
+                Button(action:{m.start(4)}){Image(systemName:"return")}
+                    .buttonStyle(.plain).disabled(m.instruction.trimmingCharacters(in:.whitespaces).isEmpty).accessibilityLabel("Run instruction")
+            }.padding(10).background(.primary.opacity(0.055),in:RoundedRectangle(cornerRadius:9))
+        case .waiting:
+            HStack{ProgressView().controlSize(.small);Text("Editing with "+m.provider+"…");Spacer();Button("Cancel",action:m.close)}
+        case .preview,.copy:
+            if m.page == .copy {Text("Automatic paste is unavailable. Copy the edit and paste it yourself.").foregroundStyle(.secondary)}
+            ScrollView {
+                m.spans.reduce(Text("")){text,span in
+                    let t=Text(verbatim:span.text)
+                    if span.kind<0 {return text+t.foregroundColor(.secondary).strikethrough()+Text(" ")}
+                    if span.kind>0 {return text+t.foregroundColor(green).underline()}
+                    return text+t
+                }.font(.system(size:15)).lineSpacing(5).frame(maxWidth:.infinity,alignment:.leading)
+                .accessibilityLabel(m.output)
+            }.frame(maxHeight:225).fixedSize(horizontal:false,vertical:true)
+            Divider()
+            HStack{
+                Button("Tab   Change"){m.show(.choose)}.buttonStyle(.plain)
+                Spacer()
+                Text("\(m.output.count-m.input.count) chars").font(.caption).foregroundStyle(.secondary)
+                primary(m.page == .copy ? "Copy  ↵":"Replace  ↵",m.apply)
+            }
+        case .welcome:
+            Text("Select text in an app, then choose Services → Rewrite with Margin or press "+Shortcut.choices[m.shortcut]+".").lineSpacing(3)
+            Text("Press 1 for an immediate grammar fix. Review other edits before replacing.").foregroundStyle(.secondary)
+            HStack{Button("Settings"){m.settings()};Spacer();primary("Set up API key",m.setup)}
+        case .key:
+            Text(m.mock ? "Demo mode uses sample edits. Enter a dummy key to try setup. Nothing is stored.":"Margin stores your key in macOS Keychain. Selected text and instructions go to "+m.provider+" only when you run an edit.").lineSpacing(3)
+            SecureField(m.provider+" API key",text:$m.draft).onSubmit(m.save)
+            if !m.notice.isEmpty {Text(m.notice).foregroundStyle(.orange)}
+            HStack{Button("Settings",action:m.settings);Spacer();primary(m.mock ? "Try setup":"Save to Keychain",m.save).disabled(m.draft.isEmpty)}
+        case .settings:
+            Group {
+                Picker("Provider",selection:$m.router){
+                    Text("Anthropic").tag(false)
+                    Text("OpenRouter").tag(true)
+                }
+                Picker("Model",selection:$m.model){ForEach(Edit.models,id:\.self){Text($0).tag($0)}}
+                Picker("Shortcut",selection:$m.shortcut){ForEach(0..<5,id:\.self){Text(Shortcut.choices[$0]).tag($0)}}
+            }
+            HStack{Button("Set API key…",action:m.setup);Spacer();Text(m.notice).font(.caption).foregroundStyle(.secondary)}
+            Divider()
+            Toggle("Show button after selection",isOn:$m.floating).toggleStyle(.switch).controlSize(.small)
+            if m.floating {
+                Text("Skip apps containing these names").font(.caption)
+                TextField("Comma-separated bundle IDs",text:$m.block)
+            }
+            if !m.trusted {Button("How to enable Accessibility…"){m.show(.denied)}}
+            Divider()
+            HStack{Button("Quit Margin",action:m.quit);Spacer();primary("Edit clipboard",m.clipboard)}
+        case .denied:
+            Text("The shortcut and selection button need Accessibility to read selected text and paste your edit.").lineSpacing(3)
+            Text("Without access, use Services → Rewrite with Margin or edit a copy from the clipboard.").foregroundStyle(.secondary)
+            HStack{Button("Edit clipboard",action:m.clipboard);Spacer();primary("Open Accessibility",m.access)}
+        case .failure,.empty,.unchanged:
+            Text(m.page == .failure ? m.problem.rawValue:m.page == .empty ? "Highlight a passage in the editor, or choose Edit clipboard.":"The original text is intact.")
+            HStack{
+                Button("Settings",action:m.settings)
+                Spacer()
+                if m.page == .empty {primary("Edit clipboard",m.clipboard)}
+                else if m.page == .unchanged {primary("Done",m.close)}
+                else if m.problem == .key {primary("Update key",m.setup)}
+                else if !m.input.isEmpty && m.problem != .large {primary("Try again"){m.start(m.preset)}}
+                else {primary("Close",m.close)}
+            }
+        }
+    }
+    func primary(_ label:String,_ action:@escaping ()->Void)->some View {
+        Button(label,action:action).buttonStyle(.borderedProminent).controlSize(.large)
+    }
+}
+struct OptionRow:View {
+    let i:Int, green:Color, action:()->Void
+    @State var hover=false
+    var body:some View{
+        Button(action:action){
+            HStack(spacing:11){
+                Text("\(i+1)").font(.system(size:12,weight:.semibold,design:.rounded)).frame(width:23,height:22)
+                    .background(green.opacity(0.11),in:RoundedRectangle(cornerRadius:6)).foregroundStyle(green)
+                Text(Edit.names[i]).font(.system(size:14,weight:.medium))
+                Spacer()
+                Text(["Instant","Slack","Warm","−40%"][i]).font(.caption).foregroundStyle(.secondary)
+            }.padding(7).background(green.opacity(hover ? 0.09:0),in:RoundedRectangle(cornerRadius:8)).contentShape(Rectangle())
+        }.buttonStyle(.plain).onHover{hover=$0}
+    }
+}
