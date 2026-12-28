@@ -46,7 +46,18 @@ extension Controller {
     block += ", demo"
     await pause(350)
     await shot("03-settings")
+    block = Guardrail.excluded
     floating = false
+    prepareChip()
+    chip.place(NSSize(width: 32, height: 32), at: anchor)
+    chip.orderFrontRegardless()
+    await pause()
+    if let v = chip.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+      v.cacheDisplay(in: v.bounds, to: rep)
+      try! rep.representation(using: .png, properties: [:])!.write(
+        to: dir.appendingPathComponent("03-button.png"))
+    }
+    chip.orderOut(nil)
     show(.denied)
     await shot("04-accessibility-denied")
     access()
@@ -131,6 +142,7 @@ extension Controller {
     start(1)
     await pause(750)
     precondition(page == .copy)
+    precondition(clean)
     await shot("11-long")
     begin(sample)
     for p in Problem.allCases where p != .empty {
@@ -138,6 +150,11 @@ extension Controller {
       show(.failure)
       await shot("13-\(String(describing:p))")
     }
+    problem = .offline
+    show(.failure)
+    start(preset)
+    await pause(400)
+    precondition(page == .copy)
     close()
     status.button?.performClick(nil)
     precondition(page == .settings)

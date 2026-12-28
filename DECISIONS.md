@@ -7,3 +7,5 @@
 - Retained SwiftUI despite post-use RSS above target. Native pickers, text input, adaptation to appearance and accessibility are worth their measurable cost. Keep the startup path independent of view construction. A full rewrite using only AppKit conflicts with the requested SwiftUI component.
 - Use an ad-hoc signed bundle with LSUIElement. This keeps the menu-bar utility out of the Dock. The icon is in Finder. Install instructions are provided instead of copying to Applications during a repository-only run.
 - The review passes are design and first-use walkthroughs by the implementer. No outside testers or third-party services saw app contents.
+- Provider correction during R5. [Anthropic’s model-specific guidance](https://platform.claude.com/docs/en/build-with-claude/thinking/turn-off) says Sonnet 5.5 uses between_tools for no upfront thinking, Haiku 5.5 accepts disabled and Sonnet 5.6 always thinks. Use low effort on both Sonnet models. Keep the user’s default ID. No silent model fallback or duplicate paid requests.
+- Use a clean initial read over 1,200 characters. Space still compares. Avoid clipping output in a tiny window with a bounded scrolling viewport.

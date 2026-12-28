@@ -106,6 +106,10 @@ struct Surface: View {
         Text("Copy replaces your clipboard. Paste the edit into your document with ⌘V.")
           .foregroundStyle(.secondary)
       }
+      if m.input.count > 1200 {
+        Text(clean ? "Edited text   ·   Space to compare" : "Changes   ·   Space to read")
+          .font(.caption).foregroundStyle(green)
+      }
       ScrollView {
         (clean ? [Span(text: m.output, kind: 0)] : m.spans).reduce(Text("")) { text, span in
           let space = span.kind != 0 && span.text.hasSuffix(" ")
@@ -119,12 +123,12 @@ struct Surface: View {
           return text + t
         }.font(.system(size: 15)).lineSpacing(5).frame(maxWidth: .infinity, alignment: .leading)
           .accessibilityLabel(m.output)
-      }.frame(maxHeight: 225).fixedSize(horizontal: false, vertical: true)
+      }.frame(maxHeight: 211).fixedSize(horizontal: false, vertical: true)
       Divider()
       HStack {
         Button("Tab   Change") { m.show(.choose) }.buttonStyle(.plain)
         Spacer()
-        Button(action: { m.clean.toggle() }) {
+        Button(action: m.toggleReading) {
           Image(systemName: clean ? "eye.slash" : "eye").frame(width: 28, height: 26).contentShape(
             Rectangle())
         }.buttonStyle(.plain).help(clean ? "Show changes (Space)" : "Read clean text (Space)")

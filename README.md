@@ -40,3 +40,11 @@ python3 verify.py review
 Normal edits send selected text and the instruction to the chosen provider. No local history or text logs. Network requests use ephemeral sessions. Literal masking protects common handles, URLs and code, but is not anonymization. The model can still make mistakes. Only send text you can share. API calls may incur charges. Provider model availability and thinking controls vary.
 
 Margin returns plain text. Hosts decide whether to expose Services, support native undo, retain rich styling, or allow reading a selection. The shortcut checks the host, field, selection range and text before posting Paste. It temporarily writes plain text to the system clipboard and restores readable representations after 550 ms unless another copy intervenes. Clipboard managers may observe the edit. Slow or unusual editors can miss the paste. Promised or inaccessible data can require manual Copy. See [manual checks](NEEDS_HUMAN.md).
+
+The default is `claude-sonnet-5-5`. Per [Anthropic's thinking guide](https://platform.claude.com/docs/en/build-with-claude/thinking/turn-off), Margin uses no upfront thinking on Sonnet 5.5, disables thinking on Haiku 5.5 and uses low effort on Sonnet 5.6, which always thinks. OpenRouter uses its own provider defaults. Space toggles clean reading. Passages longer than 1,200 characters start in that view. The selection limit is 20,000 characters.
+
+## Measurements
+
+On this Intel Mac running macOS 26.7.3, the ad-hoc signed release bundle totals 497,410 file bytes including the 400,816-byte executable. A mock idle launch through LaunchServices reached the menu-bar marker in 0.340 s including polling. Direct executable startup took 0.208 s. At three seconds, ps showed 21,176 KiB RSS (20.7 MiB) and 0.0% CPU. The physical footprint reported by leaks was 6,900 KiB. RSS exceeded the 20 MB target. After capturing 27 panels including the long diff, RSS was 89,064 KiB and CPU 0.1%.
+
+The fresh run reported 287 allocations (14,256 bytes) and the full run 273 (13,696 bytes). All roots were three macOS LNDaemonApplicationInterface XPC cycles. A separate empty NSApplication reproduced three com.apple.linkd.autoShortcut cycles with 287 allocations (14,240 bytes). No Margin-specific root was identified. This is not a zero-leak result.

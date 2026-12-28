@@ -171,6 +171,10 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     NSApp.terminate(nil)
   }
   func applicationWillTerminate(_ notification: Notification) { restore() }
+  func toggleReading() {
+    clean.toggle()
+    resize()
+  }
   func resize() {
     DispatchQueue.main.async { [weak self] in
       guard let self, let v = self.panel.contentView else { return }
@@ -180,7 +184,7 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
   func show(_ next: Page) {
     hideChip()
     typing = false
-    clean = false
+    clean = (next == .preview || next == .copy) && input.count > 1200
     page = next
     let v = NSHostingView(rootView: Surface(m: self))
     v.sizingOptions = [.intrinsicContentSize]

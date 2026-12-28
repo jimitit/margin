@@ -39,7 +39,7 @@ import Testing
     #expect(req.httpMethod == "POST")
     let body = try JSONSerialization.jsonObject(with: req.httpBody!) as! [String: Any]
     #expect(body["model"] as? String == "claude-sonnet-5-5")
-    #expect((body["thinking"] as? [String: String])?["type"] == "disabled")
+    #expect((body["thinking"] as? [String: String])?["type"] == "between_tools")
     #expect((body["messages"] as? [[String: String]])?.first?["content"] == e.masked)
     let route = try e.request(key: "dummy2", model: Edit.models[1], router: true)
     #expect(route.url?.host == "openrouter.ai")
@@ -125,4 +125,18 @@ import Testing
     outputs.insert(result)
   }
   #expect(outputs.count == 5)
+}
+
+@Test func modelPolicies() throws {
+  for model in Edit.models {
+    let req = try Edit("test", 0).request(key: "demo", model: model, router: false)
+    let json = try JSONSerialization.jsonObject(with: req.httpBody!) as! [String: Any]
+    let thinking = (json["thinking"] as? [String: String])?["type"]
+    if model == Edit.models[1] {
+      #expect(thinking == "disabled")
+    } else {
+      #expect((json["output_config"] as? [String: String])?["effort"] == "low")
+      if model == Edit.models[2] { #expect(thinking == nil) }
+    }
+  }
 }

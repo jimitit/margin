@@ -103,7 +103,16 @@ struct Edit {
       req.setValue(key, forHTTPHeaderField: "x-api-key")
       req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
       body["system"] = system
-      body["thinking"] = ["type": "disabled"]
+      // Sonnet 5.5 accepts between_tools for no up-front reasoning. This request has no tools.
+      switch model {
+      case "claude-sonnet-5-5":
+        body["thinking"] = ["type": "between_tools"]
+        body["output_config"] = ["effort": "low"]
+      case "claude-haiku-5-5":
+        body["thinking"] = ["type": "disabled"]
+      default:
+        body["output_config"] = ["effort": "low"]
+      }
     }
     body["messages"] = messages
     req.httpBody = try JSONSerialization.data(withJSONObject: body)
