@@ -28,6 +28,11 @@ extension Controller {
     anchor = NSPoint(
       x: NSScreen.main!.visibleFrame.midX - 165, y: NSScreen.main!.visibleFrame.midY + 180)
     panel.appearance = NSAppearance(named: .aqua)
+    if args.contains("--trigger-only") {
+      await captureTrigger(in: dir, at: anchor)
+      quit()
+      return
+    }
     show(.welcome)
     await shot("01-first-launch")
     setup()
@@ -46,16 +51,7 @@ extension Controller {
     await shot("03-settings")
     block = Guardrail.excluded
     floating = false
-    prepareChip()
-    chip.place(NSSize(width: 32, height: 32), at: anchor)
-    chip.orderFrontRegardless()
-    await pause()
-    if let v = chip.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
-      v.cacheDisplay(in: v.bounds, to: rep)
-      try! rep.representation(using: .png, properties: [:])!.write(
-        to: dir.appendingPathComponent("03-button.png"))
-    }
-    chip.orderOut(nil)
+    await captureTrigger(in: dir, at: anchor)
     show(.denied)
     await shot("04-accessibility-denied")
     access()
@@ -198,5 +194,42 @@ extension Controller {
       await pause()
     }
     quit()
+  }
+
+  @MainActor private func captureTrigger(in dir: URL, at point: NSPoint) async {
+    prepareChip()
+    chip.place(SelectionTrigger.panelSize, at: point)
+    chip.orderFrontRegardless()
+    defer { chip.orderOut(nil) }
+    for dark in [false, true] {
+      chip.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+      try? await Task.sleep(nanoseconds: 250_000_000)
+      let view = chip.contentView!
+      view.layoutSubtreeIfNeeded()
+      let capture = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+      view.cacheDisplay(in: view.bounds, to: capture)
+      let scale = chip.backingScaleFactor
+      let name = dark ? "dark" : "light"
+      print("Trigger", name, scale, capture.pixelsWide, capture.pixelsHigh)
+      // Composite the live panel pixels at native scale without capturing the user's desktop.
+      let width = Int(120 * scale)
+      let height = Int(96 * scale)
+      let image = NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height,
+        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+        colorSpaceName: .deviceRGB,
+        bytesPerRow: 0, bitsPerPixel: 0)!
+      NSGraphicsContext.saveGraphicsState()
+      NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image)
+      (dark ? NSColor(srgbRed: 0.10, green: 0.10, blue: 0.12, alpha: 1) : NSColor.white).setFill()
+      NSRect(x: 0, y: 0, width: width, height: height).fill()
+      NSGraphicsContext.current!.cgContext.draw(
+        capture.cgImage!, in: NSRect(
+          x: (width - capture.pixelsWide) / 2, y: (height - capture.pixelsHigh) / 2,
+          width: capture.pixelsWide, height: capture.pixelsHigh))
+      NSGraphicsContext.restoreGraphicsState()
+      try! image.representation(using: .png, properties: [:])!.write(
+        to: dir.appendingPathComponent("trigger-icon-\(name).png"))
+    }
   }
 }

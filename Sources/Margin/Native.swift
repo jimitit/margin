@@ -13,14 +13,14 @@ final class Palette: NSPanel {
     hidesOnDeactivate = false
     collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
   }
-  func place(_ size: NSSize, at p: NSPoint) {
+  func place(_ size: NSSize, at p: NSPoint, gap: CGFloat = 12) {
     let frame = (NSScreen.screens.first { $0.frame.contains(p) } ?? NSScreen.main)!.visibleFrame
       .insetBy(dx: 8, dy: 8)
-    let y = p.y - size.height - 12
+    let y = p.y - size.height - gap
     setFrame(
       NSRect(
         x: max(frame.minX, min(frame.maxX - size.width, p.x - 22)),
-        y: max(frame.minY, min(frame.maxY - size.height, y < frame.minY ? p.y + 12 : y)),
+        y: max(frame.minY, min(frame.maxY - size.height, y < frame.minY ? p.y + gap : y)),
         width: size.width, height: size.height), display: true)
   }
 }

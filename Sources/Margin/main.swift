@@ -272,11 +272,9 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     return false
   }
   func prepareChip() {
-    let button = NSButton(image: status.button!.image!, target: self, action: #selector(chipClick))
-    button.bezelStyle = .circular
-    button.toolTip = "Rewrite selection"
-    button.setAccessibilityLabel("Rewrite selection")
-    chip.contentView = button
+    chip.hasShadow = false
+    chip.acceptsMouseMovedEvents = true
+    chip.contentView = TriggerHost(rootView: SelectionTrigger { [weak self] in self?.chipClick() })
   }
   func watch() {
     if let monitor {
@@ -298,7 +296,7 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         let f = Focus.current(), !f.text.isEmpty
       else { return }
       self.chipFocus = f
-      self.chip.place(NSSize(width: 32, height: 32), at: NSEvent.mouseLocation)
+      self.chip.place(SelectionTrigger.panelSize, at: NSEvent.mouseLocation, gap: 0)
       self.chip.orderFrontRegardless()
       self.timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: false) { [weak self] _ in
         self?.hideChip()
