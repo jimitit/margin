@@ -2,7 +2,7 @@ import Cocoa
 import Carbon
 
 struct Guardrail {
-    static let excluded = "terminal,iterm,warp,alacritty,kitty,ghostty,xcode,vscode,codeoss,jetbrains,cursor,zed,sublime,android.studio"
+    static let excluded = "terminal, iterm, warp, alacritty, kitty, ghostty, xcode, vscode, codeoss, jetbrains, cursor, zed, sublime, android.studio"
     static func skip(_ id:String,secure:Bool,automatic:Bool,block:String=excluded)->Bool {
         let app=id.lowercased()
         if secure || id.isEmpty || ["password","bitwarden","keepass","keychain","dashlane","enpass","strongbox","keepersecurity","protonpass","lastpass","nordpass"].contains(where:app.contains){return true}

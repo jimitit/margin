@@ -17,7 +17,7 @@ struct Surface:View {
     @ObservedObject var m:Controller
     @Environment(\.colorScheme) var scheme
     @FocusState var writing:Bool
-    @State var clean=false
+    var clean:Bool {m.clean}
     var green:Color {scheme == .dark ? Color(red:0.42,green:0.89,blue:0.76):Color(red:0.02,green:0.38,blue:0.32)}
     var title:String {
         switch m.page {
@@ -27,7 +27,7 @@ struct Surface:View {
         case .key:return "Connect "+m.provider
         case .settings:return "Margin"
         case .denied:return "Allow selection access"
-        case .failure:return "Edit paused"
+        case .failure:return m.problem == .offline ? "Offline" : "Original unchanged"
         case .copy:return "Copy your edit"
         case .unchanged:return "No changes needed"
         case .empty:return "Select text to edit"
@@ -76,9 +76,10 @@ struct Surface:View {
             if m.page == .copy {Text("Copy replaces your clipboard. Paste the edit into your document with ⌘V.").foregroundStyle(.secondary)}
             ScrollView {
                 (clean ? [Span(text:m.output,kind:0)]:m.spans).reduce(Text("")){text,span in
-                    let t=Text(verbatim:span.text)
-                    if span.kind<0 {return text+t.foregroundColor(.secondary).strikethrough()+Text(span.text.last?.isWhitespace == true ? "":" ")}
-                    if span.kind>0 {return text+t.foregroundColor(green).underline()}
+                    let space=span.kind != 0 && span.text.hasSuffix(" ")
+                    let t=Text(verbatim:space ? String(span.text.dropLast()):span.text)
+                    if span.kind<0 {return text+t.foregroundColor(.secondary).strikethrough()+Text(" ")}
+                    if span.kind>0 {return text+t.foregroundColor(green).underline()+Text(space ? " ":"")}
                     return text+t
                 }.font(.system(size:15)).lineSpacing(5).frame(maxWidth:.infinity,alignment:.leading)
                 .accessibilityLabel(m.output)
@@ -87,8 +88,9 @@ struct Surface:View {
             HStack{
                 Button("Change  ⇥"){m.show(.choose)}.buttonStyle(.plain)
                 Spacer()
-                Button(action:{clean.toggle()}){Image(systemName:clean ? "eye.slash":"eye")}.buttonStyle(.plain).help(clean ? "Show changes":"Read clean text").accessibilityLabel(clean ? "Show changes":"Read clean text")
-                Text(String(format:"%+d chars",m.output.count-m.input.count)).font(.caption).foregroundStyle(.secondary)
+                Button(action:{m.clean.toggle()}){Image(systemName:clean ? "eye.slash":"eye").frame(width:28,height:26).contentShape(Rectangle())}.buttonStyle(.plain).help(clean ? "Show changes (Space)":"Read clean text (Space)").accessibilityLabel(clean ? "Show changes":"Read clean text")
+                let delta=m.output.count-m.input.count
+                if delta != 0 {Text(String(format:"%+d",delta)+(abs(delta)==1 ? " char":" chars")).font(.caption).foregroundStyle(.secondary)}
                 primary(m.page == .copy ? "Copy  ↵":"Replace  ↵",m.apply)
             }
         case .welcome:
@@ -115,8 +117,8 @@ struct Surface:View {
             Divider()
             Toggle(isOn:$m.floating){Text("Show button after selection").frame(maxWidth:.infinity,alignment:.leading)}.toggleStyle(.switch).controlSize(.small)
             if m.floating {
-                Text("Skip bundle IDs containing these terms").font(.caption)
-                TextField("Comma-separated bundle IDs",text:$m.block,axis:.vertical).lineLimit(3...3)
+                HStack{Text("Skip bundle IDs containing these terms");Spacer();Button("Reset"){m.block=Guardrail.excluded}.buttonStyle(.plain).foregroundStyle(green)}.font(.caption)
+                TextField("Comma-separated bundle IDs",text:$m.block,axis:.vertical).lineLimit(4...4).font(.system(size:12))
             }
             if !m.trusted {Button("How to enable Accessibility…"){m.show(.denied)}}
             Divider()

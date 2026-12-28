@@ -1,0 +1,4 @@
+# Installed Mac checks
+- Grant Accessibility to the installed copy only if you want the hotkey or selection button. The app has a link to the correct privacy pane. Rebuilding an ad-hoc-signed copy can invalidate that grant. No permission or security setting was changed during verification.
+- Check Services in the Keyboard settings and try a disposable editable selection in Slack, Mail, Chrome and Notes. Confirm which hosts expose the service, that the hotkey pastes into the original field, and that ⌘Z restores it. Some Electron and web editors expose incomplete AX information. The deterministic suite exercises a private Services board and simulated denial, without interacting with your documents.
+- Add your own key in normal mode when ready. Real Keychain prompts, model access, cost and latency have intentionally not been tested. A mock key does not carry over.

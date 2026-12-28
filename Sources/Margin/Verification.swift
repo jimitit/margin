@@ -1,6 +1,12 @@
 import SwiftUI
 
 extension Controller {
+    @objc private func proveService(_ board:NSPasteboard){
+        var failure:NSString?
+        rewrite(board,userData:nil,error:&failure)
+    }
+    @objc private func proveGrammar(){if page == .choose {start(0)}}
+    @objc private func abortProof(){if service && preset==0 {close()}}
     @MainActor func exercise() async {
         let dir=URL(fileURLWithPath:args.last!,isDirectory:true)
         func pause(_ ms:UInt64=100) async {try? await Task.sleep(nanoseconds:ms*1_000_000)}
@@ -61,6 +67,10 @@ extension Controller {
             if i==1 {
                 panel.appearance=NSAppearance(named:.darkAqua)
                 await shot("10-diff-dark")
+                press(49)
+                precondition(clean)
+                await shot("10-reading")
+                press(49)
                 panel.appearance=NSAppearance(named:.aqua)
                 press(48)
                 precondition(page == .choose)
@@ -74,18 +84,11 @@ extension Controller {
         close()
         let board=NSPasteboard.withUniqueName()
         board.setString(sample,forType:.string)
-        let call=Timer.scheduledTimer(withTimeInterval:0.08,repeats:false){_ in
-            var failure:NSString?
-            self.rewrite(board,userData:nil,error:&failure)
-        }
-        _=Timer.scheduledTimer(withTimeInterval:0.3,repeats:false){_ in
-            if self.page == .choose {self.start(0)}
-        }
-        _=Timer.scheduledTimer(withTimeInterval:2,repeats:false){_ in
-            if self.service && self.preset==0 {self.close()}
-        }
-        await pause(800)
-        precondition(!call.isValid && board.string(forType:.string)?.contains("the files")==true)
+        perform(#selector(proveService(_:)),with:board,afterDelay:0.08)
+        perform(#selector(proveGrammar),with:nil,afterDelay:0.3)
+        perform(#selector(abortProof),with:nil,afterDelay:2)
+        await pause(950)
+        precondition(board.string(forType:.string)?.contains("the files")==true)
         board.releaseGlobally()
         clipboard()
         start(1)

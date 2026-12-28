@@ -19,6 +19,7 @@ class Controller:NSObject,NSApplicationDelegate,ObservableObject {
     @Published var floating=false {didSet {remember(floating,"floating");watch();resize()}}
     @Published var block=Guardrail.excluded {didSet {remember(block,"block")}}
     @Published var page=Page.welcome
+    @Published var clean=false
     @Published var instruction=""
     @Published var draft=""
     @Published var notice=""
@@ -84,7 +85,7 @@ class Controller:NSObject,NSApplicationDelegate,ObservableObject {
         }
         anchor=NSEvent.mouseLocation
         if mock && args.contains("--idle-check") {
-            print("idle");fflush(stdout)
+            print("idle",getpid());fflush(stdout)
             DispatchQueue.main.asyncAfter(deadline:.now()+24){self.quit()}
             return
         }
@@ -125,6 +126,7 @@ class Controller:NSObject,NSApplicationDelegate,ObservableObject {
     func show(_ next:Page){
         hideChip()
         typing=false
+        clean=false
         page=next
         let v=NSHostingView(rootView:Surface(m:self))
         v.sizingOptions = [.intrinsicContentSize]
@@ -158,6 +160,7 @@ class Controller:NSObject,NSApplicationDelegate,ObservableObject {
             if let n=Int(event.characters ?? ""),(1...4).contains(n){start(n-1);return true}
         }
         if page == .preview || page == .copy {
+            if event.keyCode==49 {clean.toggle();resize();return true}
             if event.keyCode==48 {show(.choose);return true}
             if [36,76].contains(event.keyCode){apply();return true}
         }

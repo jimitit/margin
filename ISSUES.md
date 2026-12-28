@@ -18,3 +18,7 @@ First use. Tab reached the instruction field. I need to see exactly what will pa
 ## Round 3
 Designer. 1. +1 chars 2. +0 noise 3. struck trailing spaces 4. underlined blanks 5. densely packed exclusions 6. lack of reset 7. subtle failure heading 8. small eye hit area 9. no shortcut for clean preview 10. setup placeholder lacks example.
 First use. I wanted to toggle reading without the mouse, restore default exclusions and know whether an error meant my text had changed. R4 adds Space, a larger target, readable default exclusions and reset, meaningful error titles and cleaner deltas. Keep provider-neutral setup hint to avoid real credential examples.
+
+## Round 4
+Designer. 1. Excess blocklist height 2. inconsistent example separator 3. no field summary for clipboard 4. generic empty heading 5. all errors share heading 6. lengthy AX explanation 7. clean toggle discoverability 8. tab naming 9. keyboard hints in custom field 10. close hit target.
+First use. Setup and first edit make sense. I wanted a way to identify the copied passage before sharing, and wondered about Services when welcome is open. R5 adds a one-line preview, adapts those labels and hit areas and permits the first service invocation. Recheck clipboard revision and field before paste. Permission checks now also inspect AX secure roles during Services when available.
