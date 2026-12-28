@@ -4,3 +4,13 @@
 - Cold release cache warm-up was invalidated by source changes. Switched to Xcode scratch path and serial builds.
 - Initial build rejected grouped @Published properties. Split them. Grammar compared trimmed response to untrimmed line count, rejecting a Gujarati fixture with trailing newline. Compare trimmed counts before restoring margins.
 - First verify process hit a trap during capture. LLDB reproduced in the asynchronous verification task and also emitted system linkd connection errors under debugger. Re-enabled SwiftUI intrinsic size before bitmap allocation.
+
+## Round 1
+Designer review, weakest ten in order
+1. Split phrases 2. drifting picker edges 3. ambiguous instant hint 4. unsigned positive delta 5. misleading live wait label 6. unclear block terms 7. hidden custom focus 8. insensitive shortcut wording 9. uncertain Change affordance 10. switch still animating.
+First-use review. I couldn't jump to the custom field. Service settings offered a dead clipboard path. The waiting state implied a network call in demo mode.
+Changes for r2 group spaces with words, grid-align pickers, name replacement, sign deltas, describe demo, label ID matching, support Tab, handle Off, label Change, settle switch and disable nested clipboard edits. r1 leaks reported 286 allocations (14,272 bytes), collect detail next.
+
+## Round 2
+Designer. 1. Clipped blocklist 2. switch alignment 3. double space after deletion 4. strikeout density 5. no clean reading 6. generic copy title 7. implicit clipboard overwrite 8. long delta 9. small preview controls 10. grammar action inaccurate on clipboard.
+First use. Tab reached the instruction field. I need to see exactly what will paste and understand why Copy appears. R3 adds a clean reading toggle, multi-line list, clearer copy disclosure, contextual action, tighter spacing and a service callback check. Repeated leak count matches r1.

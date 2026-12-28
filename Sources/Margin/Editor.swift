@@ -101,7 +101,7 @@ struct Edit {
         guard let json = try? JSONSerialization.jsonObject(with:data) as? [String:Any] else {throw Problem.response}
         if router {
             guard let item = (json["choices"] as? [[String:Any]])?.first,item["finish_reason"] as? String == "stop",
-                  let str = (item["message"] as? [String:String])?["content"] else {throw Problem.response}
+                  let str = (item["message"] as? [String:Any])?["content"] as? String else {throw Problem.response}
             return try restore(str)
         }
         guard json["stop_reason"] as? String == "end_turn",let blocks=json["content"] as? [[String:Any]] else {throw Problem.response}
@@ -110,7 +110,7 @@ struct Edit {
     func run(key:String,model:String,router:Bool,mock:Bool) async throws->String {
         if mock {
             try await Task.sleep(nanoseconds:220_000_000)
-            var s = masked.replacingOccurrences(of:"teh ",with:"the ").replacingOccurrences(of:" is ready",with:" are ready")
+            var s = masked.replacingOccurrences(of:"teh ",with:"the ").replacingOccurrences(of:"files is ready",with:"files are ready")
             if index != 0 {s = s.replacingOccurrences(of:"just wanted to check if we can",with:index == 2 ? "would appreciate it if we could":"think we can")}
             if index == 3 {s = s.replacingOccurrences(of:"I think we can",with:"Please")}
             if index == 4 {s = "Please confirm: "+s}
@@ -134,7 +134,7 @@ struct Span:Equatable {
     let text:String,kind:Int
     static func diff(_ old:String,_ new:String)->[Span] {
         func tokens(_ s:String)->[String] {
-            let re = try! NSRegularExpression(pattern:#"[\p{L}\p{M}\p{N}_]+|\s+|\X"#)
+            let re = try! NSRegularExpression(pattern:#"[\p{L}\p{M}\p{N}_]+[ \t]*|\s+|\X"#)
             return re.matches(in:s,range:NSRange(s.startIndex...,in:s)).map{(s as NSString).substring(with:$0.range)}
         }
         let a=tokens(old), b=tokens(new)

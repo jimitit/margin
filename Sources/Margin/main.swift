@@ -91,7 +91,7 @@ class Controller:NSObject,NSApplicationDelegate,ObservableObject {
         anchor=NSEvent.mouseLocation
         settings()
     }
-    func settings(){notice="";draft="";show(.settings)}
+    func settings(){notice="";bind();draft="";show(.settings)}
     func setup(){notice="";draft="";show(.key)}
     func save(){
         let value=draft.trimmingCharacters(in:.whitespacesAndNewlines)
@@ -148,6 +148,7 @@ class Controller:NSObject,NSApplicationDelegate,ObservableObject {
             return false
         }
         if page == .choose && !typing {
+            if event.keyCode==48 {NotificationCenter.default.post(name:.init("MarginWrite"),object:nil);return true}
             if let n=Int(event.characters ?? ""),(1...4).contains(n){start(n-1);return true}
         }
         if page == .preview || page == .copy {

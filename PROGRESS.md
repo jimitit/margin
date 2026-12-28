@@ -15,3 +15,7 @@
 ## Phase 3
 - Added literal protection, Messages and OpenRouter codecs, deterministic provider, word diff, Keychain and AX range checks.
 - Integrated keyboard palette, chip, status settings, Keychain form and mock UI runner. Release build clean. Six suites of Swift Testing cases pass, 22 real panel captures and keyboard assertions completed in r1.
+
+## Phase 4
+- R1 UI passed after intrinsic sizing fix. Measured 461154 bundle bytes, 364560 executable, 0.264 s to status, 52244 KiB post-use RSS and 0.1% CPU. Leak scan needs investigation. Two review passes recorded in ISSUES.
+- R2 passed 6 tests and full UI route including Tab focus. 68768 KiB, 0.2%, 25.2M physical footprint. Inspected live picker, light palette and inline diff.

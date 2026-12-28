@@ -51,6 +51,7 @@ struct Surface:View {
         .overlay(RoundedRectangle(cornerRadius:17).strokeBorder(Color.primary.opacity(0.14)))
         .tint(green)
         .onChange(of:m.page){_,_ in writing=false}
+        .onReceive(NotificationCenter.default.publisher(for:.init("MarginWrite"))){_ in writing=true}
         .onChange(of:writing){_,v in m.typing=v}
     }
     @ViewBuilder var contents:some View{
@@ -63,13 +64,13 @@ struct Surface:View {
             }
             HStack{
                 Image(systemName:"pencil").foregroundStyle(green)
-                TextField("Or type an instruction…",text:$m.instruction)
+                TextField("Tab to type an instruction…",text:$m.instruction)
                     .textFieldStyle(.plain).focused($writing).onSubmit{m.start(4)}.accessibilityLabel("Custom instruction")
                 Button(action:{m.start(4)}){Image(systemName:"return")}
                     .buttonStyle(.plain).disabled(m.instruction.trimmingCharacters(in:.whitespaces).isEmpty).accessibilityLabel("Run instruction")
             }.padding(10).background(.primary.opacity(0.055),in:RoundedRectangle(cornerRadius:9))
         case .waiting:
-            HStack{ProgressView().controlSize(.small);Text("Editing with "+m.provider+"…");Spacer();Button("Cancel",action:m.close)}
+            HStack{ProgressView().controlSize(.small);Text(m.mock ? "Editing offline…":"Editing with "+m.provider+"…");Spacer();Button("Cancel",action:m.close)}
         case .preview,.copy:
             if m.page == .copy {Text("Automatic paste is unavailable. Copy the edit and paste it yourself.").foregroundStyle(.secondary)}
             ScrollView {
@@ -83,14 +84,14 @@ struct Surface:View {
             }.frame(maxHeight:225).fixedSize(horizontal:false,vertical:true)
             Divider()
             HStack{
-                Button("Tab   Change"){m.show(.choose)}.buttonStyle(.plain)
+                Button("Change  ⇥"){m.show(.choose)}.buttonStyle(.plain)
                 Spacer()
-                Text("\(m.output.count-m.input.count) chars").font(.caption).foregroundStyle(.secondary)
+                Text(String(format:"%+d chars",m.output.count-m.input.count)).font(.caption).foregroundStyle(.secondary)
                 primary(m.page == .copy ? "Copy  ↵":"Replace  ↵",m.apply)
             }
         case .welcome:
-            Text("Select text in an app, then choose Services → Rewrite with Margin or press "+Shortcut.choices[m.shortcut]+".").lineSpacing(3)
-            Text("Press 1 for an immediate grammar fix. Review other edits before replacing.").foregroundStyle(.secondary)
+            Text("Select text, then right-click and choose Services → Rewrite with Margin" + (m.shortcut == 4 ? ".":" or press "+Shortcut.choices[m.shortcut]+".")).lineSpacing(3)
+            Text("Press 1 to fix grammar immediately. Review other edits before replacing.").foregroundStyle(.secondary)
             HStack{Button("Settings"){m.settings()};Spacer();primary("Set up API key",m.setup)}
         case .key:
             Text(m.mock ? "Demo mode uses sample edits. Enter a dummy key to try setup. Nothing is stored.":"Margin stores your key in macOS Keychain. Selected text and instructions go to "+m.provider+" only when you run an edit.").lineSpacing(3)
@@ -98,34 +99,36 @@ struct Surface:View {
             if !m.notice.isEmpty {Text(m.notice).foregroundStyle(.orange)}
             HStack{Button("Settings",action:m.settings);Spacer();primary(m.mock ? "Try setup":"Save to Keychain",m.save).disabled(m.draft.isEmpty)}
         case .settings:
-            Group {
-                Picker("Provider",selection:$m.router){
+            Grid(alignment:.leading,horizontalSpacing:14,verticalSpacing:10){
+                GridRow{Text("Provider");Picker("Provider",selection:$m.router){
                     Text("Anthropic").tag(false)
                     Text("OpenRouter").tag(true)
                 }
-                Picker("Model",selection:$m.model){ForEach(Edit.models,id:\.self){Text($0).tag($0)}}
-                Picker("Shortcut",selection:$m.shortcut){ForEach(0..<5,id:\.self){Text(Shortcut.choices[$0]).tag($0)}}
+                 .labelsHidden()}
+                GridRow{Text("Model");Picker("Model",selection:$m.model){ForEach(Edit.models,id:\.self){Text($0).tag($0)}}
+                .labelsHidden()}
+                GridRow{Text("Shortcut");Picker("Shortcut",selection:$m.shortcut){ForEach(0..<5,id:\.self){Text(Shortcut.choices[$0]).tag($0)}}.labelsHidden()}
             }
             HStack{Button("Set API key…",action:m.setup);Spacer();Text(m.notice).font(.caption).foregroundStyle(.secondary)}
             Divider()
             Toggle("Show button after selection",isOn:$m.floating).toggleStyle(.switch).controlSize(.small)
             if m.floating {
-                Text("Skip apps containing these names").font(.caption)
+                Text("Skip bundle IDs containing these terms").font(.caption)
                 TextField("Comma-separated bundle IDs",text:$m.block)
             }
             if !m.trusted {Button("How to enable Accessibility…"){m.show(.denied)}}
             Divider()
-            HStack{Button("Quit Margin",action:m.quit);Spacer();primary("Edit clipboard",m.clipboard)}
+            HStack{Button("Quit Margin",action:m.quit);Spacer();primary("Edit clipboard",m.clipboard).disabled(m.service)}
         case .denied:
             Text("The shortcut and selection button need Accessibility to read selected text and paste your edit.").lineSpacing(3)
             Text("Without access, use Services → Rewrite with Margin or edit a copy from the clipboard.").foregroundStyle(.secondary)
-            HStack{Button("Edit clipboard",action:m.clipboard);Spacer();primary("Open Accessibility",m.access)}
+            HStack{Button("Edit clipboard",action:m.clipboard).disabled(m.service);Spacer();primary("Open Accessibility",m.access)}
         case .failure,.empty,.unchanged:
             Text(m.page == .failure ? m.problem.rawValue:m.page == .empty ? "Highlight a passage in the editor, or choose Edit clipboard.":"The original text is intact.")
             HStack{
                 Button("Settings",action:m.settings)
                 Spacer()
-                if m.page == .empty {primary("Edit clipboard",m.clipboard)}
+                if m.page == .empty {primary("Edit clipboard",m.clipboard).disabled(m.service)}
                 else if m.page == .unchanged {primary("Done",m.close)}
                 else if m.problem == .key {primary("Update key",m.setup)}
                 else if !m.input.isEmpty && m.problem != .large {primary("Try again"){m.start(m.preset)}}
@@ -147,7 +150,7 @@ struct OptionRow:View {
                     .background(green.opacity(0.11),in:RoundedRectangle(cornerRadius:6)).foregroundStyle(green)
                 Text(Edit.names[i]).font(.system(size:14,weight:.medium))
                 Spacer()
-                Text(["Instant","Slack","Warm","−40%"][i]).font(.caption).foregroundStyle(.secondary)
+                Text(["Replace now","Team","Warm","−40%"][i]).font(.caption).foregroundStyle(.secondary)
             }.padding(7).background(green.opacity(hover ? 0.09:0),in:RoundedRectangle(cornerRadius:8)).contentShape(Rectangle())
         }.buttonStyle(.plain).onHover{hover=$0}
     }

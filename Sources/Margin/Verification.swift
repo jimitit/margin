@@ -32,7 +32,7 @@ extension Controller {
         router=false;model=Edit.models[0]
         floating=true
         block+=",demo"
-        await shot("03-settings")
+        await pause(350);await shot("03-settings")
         floating=false
         show(.denied)
         await shot("04-accessibility-denied")
@@ -47,7 +47,7 @@ extension Controller {
         service=true
         for i in 0...4 {
             begin(sample)
-            if i==4 {instruction="make firmer";start(i)}
+            if i==4 {press(48);await pause();precondition(typing);instruction="make firmer";start(i)}
             else {press(UInt16(18+i),String(i+1))}
             precondition(page == .waiting)
             start(2)

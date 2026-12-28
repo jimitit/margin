@@ -19,7 +19,8 @@ try:
     time.sleep(2)
     sp.run(['ps','-p',str(p.pid),'-o','rss,%cpu'],timeout=4)
     try:
-        a=sp.run(['leaks',str(p.pid)],stdout=sp.PIPE,stderr=sp.STDOUT,timeout=12)
+        a=sp.run(['leaks',str(p.pid)],stdout=sp.PIPE,stderr=sp.STDOUT,timeout=18)
+        Path(".proof/leaks"+sys.argv[1]).write_bytes(a.stdout)
         print('\n'.join(x for x in a.stdout.decode(errors='replace').splitlines() if 'leaked' in x or 'Error' in x or 'denied' in x)[:600],a.returncode)
     except sp.TimeoutExpired:print('leaks timeout')
     done.touch()
