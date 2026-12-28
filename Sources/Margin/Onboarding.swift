@@ -145,12 +145,13 @@ extension Controller {
     guide.busy = true
     guide.tested = false
     guide.message = ""
-    guideTask = Task { @MainActor [router, model, mock, sentence = guide.sentence] in
+    guideTask = Task { @MainActor [provider, selectedModel, mock, sentence = guide.sentence] in
       defer { if !Task.isCancelled { self.guide.busy = false } }
       do {
         let result = try await withThrowingTaskGroup(of: String.self) { group in
           group.addTask {
-            try await Edit(sentence, 0).run(key: token, model: model, router: router, mock: mock)
+            try await Edit(sentence, 0).run(
+              key: token, model: selectedModel, provider: provider, mock: mock)
           }
           group.addTask {
             try await Task.sleep(for: .seconds(3))
@@ -160,11 +161,11 @@ extension Controller {
           return try await group.next()!
         }
         guard !Task.isCancelled else { return }
-        guard value.isEmpty || mock || Vault.save(value, router) else {
+        guard value.isEmpty || mock || Vault.save(value, provider) else {
           self.guide.message = "Test passed, but Keychain couldn’t save the key."
           return
         }
-        self.demoKey = true
+        if mock { self.demoKeys.insert(provider) }
         self.draft = ""
         self.guide.saved = true
         self.guide.sentence = result

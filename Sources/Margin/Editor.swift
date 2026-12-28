@@ -2,6 +2,7 @@ import Foundation
 
 enum Problem: String, Error, CaseIterable {
   case key = "Check your API key in Settings."
+  case quota = "Insufficient balance. Check your provider’s billing."
   case limit = "Rate limit reached. Try again in a minute."
   case server = "Provider unavailable. Try again shortly."
   case timeout = "The request timed out. Try a shorter selection."
@@ -83,21 +84,22 @@ struct Edit {
     return String(source.prefix(while: { $0.isWhitespace })) + s
       + String(source.reversed().prefix(while: { $0.isWhitespace }).reversed())
   }
-  func request(key: String, model: String, router: Bool) throws -> URLRequest {
+  func request(key: String, model: String, provider: Provider) throws -> URLRequest {
     try Self.validate(source)
     guard !source.contains("⟦M") else { throw Problem.unsafe }
-    var req = URLRequest(
-      url: URL(
-        string: router
-          ? "https://openrouter.ai/api/v1/chat/completions"
-          : "https://api.anthropic.com/v1/messages")!, timeoutInterval: 25)
+    var req = URLRequest(url: provider.endpoint, timeoutInterval: 25)
     req.httpMethod = "POST"
     req.setValue("application/json", forHTTPHeaderField: "Content-Type")
     var messages = [["role": "user", "content": masked]]
     var body: [String: Any] = ["model": model, "max_tokens": 16384]
-    if router {
+    if provider != .anthropic {
       req.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
-      body["model"] = "anthropic/" + model.replacingOccurrences(of: "-5-", with: "-5.")
+      if provider == .openRouter {
+        body["model"] = "anthropic/" + model.replacingOccurrences(of: "-5-", with: "-5.")
+      } else {
+        body["model"] = provider.model(model)
+        body.removeValue(forKey: "max_tokens")
+      }
       messages.insert(["role": "system", "content": system], at: 0)
     } else {
       req.setValue(key, forHTTPHeaderField: "x-api-key")
@@ -118,9 +120,10 @@ struct Edit {
     req.httpBody = try JSONSerialization.data(withJSONObject: body)
     return req
   }
-  func parse(_ data: Data, _ status: Int, router: Bool = false) throws -> String {
+  func parse(_ data: Data, _ status: Int, provider: Provider = .anthropic) throws -> String {
     switch status {
     case 401, 403: throw Problem.key
+    case 402: throw Problem.quota
     case 429: throw Problem.limit
     case 500...599: throw Problem.server
     case 200: break
@@ -129,7 +132,7 @@ struct Edit {
     guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
       throw Problem.response
     }
-    if router {
+    if provider != .anthropic {
       guard let item = (json["choices"] as? [[String: Any]])?.first,
         item["finish_reason"] as? String == "stop",
         let str = (item["message"] as? [String: Any])?["content"] as? String
@@ -142,7 +145,7 @@ struct Edit {
     return try restore(
       blocks.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }.joined())
   }
-  func run(key: String, model: String, router: Bool, mock: Bool) async throws -> String {
+  func run(key: String, model: String, provider: Provider, mock: Bool) async throws -> String {
     if mock {
       try await Task.sleep(nanoseconds: 220_000_000)
       var s = masked.replacingOccurrences(of: "teh ", with: "the ").replacingOccurrences(
@@ -156,14 +159,20 @@ struct Edit {
       if index == 4 { s = "Please confirm: " + s }
       return try restore(s)
     }
-    let req = try request(key: key, model: model, router: router)
+    let req = try request(key: key, model: model, provider: provider)
     let config = URLSessionConfiguration.ephemeral
     config.urlCache = nil
     config.httpCookieStorage = nil
     let session = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
     defer { session.invalidateAndCancel() }
-    let (data, response) = try await session.data(for: req)
-    return try parse(data, (response as? HTTPURLResponse)?.statusCode ?? 0, router: router)
+    var (data, response) = try await session.data(for: req)
+    if let retry = try provider.fallbackRequest(
+      req, status: (response as? HTTPURLResponse)?.statusCode ?? 0, data: data)
+    {
+      try Task.checkCancellation()
+      (data, response) = try await session.data(for: retry)
+    }
+    return try parse(data, (response as? HTTPURLResponse)?.statusCode ?? 0, provider: provider)
   }
 }
 private final class NoRedirect: NSObject, URLSessionTaskDelegate {

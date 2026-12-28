@@ -12,13 +12,22 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
   var proof: Bool { mock && args.contains("--verify") }
   let prefs = UserDefaults.standard
   var trusted: Bool { !proof && AXIsProcessTrusted() }
-  var provider: String { router ? "OpenRouter" : "Anthropic" }
-  @Published var router = false {
+  @Published var provider: Provider = .anthropic {
     didSet {
-      remember(router, "router")
+      remember(provider.rawValue, "provider")
+      draft = ""
       notice = ""
+      if page == .welcome && presented {
+        guide.saved = key != nil
+        guide.tested = false
+        guide.message = ""
+      }
     }
   }
+  @Published var deepSeekModel = Provider.defaultDeepSeekModel {
+    didSet { remember(deepSeekModel, "deepSeekModel") }
+  }
+  var selectedModel: String { provider.model(provider == .deepSeek ? deepSeekModel : model) }
   @Published var model = Edit.models[0] { didSet { remember(model, "model") } }
   @Published var shortcut = Shortcut.defaultIndex {
     didSet {
@@ -64,8 +73,8 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
   var monitor: Any?, local: Any?, outside: Any?
   var timer: Timer?
   var chipFocus: Focus?
-  var demoKey = false
-  var key: String? { mock ? (demoKey ? "demo" : nil) : Vault.read(router) }
+  var demoKeys = Set<Provider>()
+  var key: String? { mock ? (demoKeys.contains(provider) ? "demo" : nil) : Vault.read(provider) }
   var sample: String { "I just wanted to check if we can send teh files to @Mira today." }
   func remember(_ value: Any, _ name: String) { if !mock { prefs.set(value, forKey: name) } }
   func applicationDidFinishLaunching(_ n: Notification) {
@@ -93,7 +102,9 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     status.button?.target = self
     status.button?.action = #selector(toggle)
     if !mock {
-      router = prefs.bool(forKey: "router")
+      provider = Provider.restored(
+        prefs.string(forKey: "provider"), legacyRouter: prefs.bool(forKey: "router"))
+      deepSeekModel = prefs.string(forKey: "deepSeekModel") ?? Provider.defaultDeepSeekModel
       model = prefs.string(forKey: "model") ?? model
       block = prefs.string(forKey: "block") ?? block
       floating = prefs.bool(forKey: "floating")
@@ -126,7 +137,8 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     }
     if Onboarding.shouldOpen(
       completed: !mock && prefs.bool(forKey: "onboardingComplete"),
-      hasKey: key != nil || (!mock && Vault.read(!router) != nil))
+      hasKey: key != nil
+        || (!mock && Provider.allCases.contains { $0 != provider && Vault.read($0) != nil }))
     {
       openGuide()
     } else if !notice.isEmpty {
@@ -167,12 +179,12 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
       resize()
       return
     }
-    guard mock || Vault.save(value, router) else {
+    guard mock || Vault.save(value, provider) else {
       notice = "Keychain unavailable."
       resize()
       return
     }
-    demoKey = true
+    if mock { demoKeys.insert(provider) }
     draft = ""
     notice = mock ? "Demo ready" : "Key saved"
     show(input.isEmpty ? .settings : .choose)
@@ -464,9 +476,9 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     serial += 1
     let id = serial
     show(.waiting)
-    work = Task { @MainActor in
+    work = Task { @MainActor [provider, selectedModel, mock] in
       do {
-        let s = try await edit.run(key: key, model: model, router: router, mock: mock)
+        let s = try await edit.run(key: key, model: selectedModel, provider: provider, mock: mock)
         guard id == serial else { return }
         output = s
         if s == input && editable {

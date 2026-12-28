@@ -1,13 +1,13 @@
 # Margin
 
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-24292f)
-[![Universal DMG · Tiny (854 KB)](https://img.shields.io/badge/Universal_DMG-Tiny_%28854_KB%29-09695c)](https://github.com/jimitit/margin/releases/download/v0.1.1/Margin.dmg)
-[![Idle RAM 16.1875 MiB](https://img.shields.io/badge/Idle_RAM-16.1875_MiB-09695c)](#why-margin)
+[![Universal DMG · Tiny (874 KB)](https://img.shields.io/badge/Universal_DMG-Tiny_%28874_KB%29-09695c)](https://github.com/jimitit/margin/releases/download/v0.2.0/Margin.dmg)
+[![Idle RAM 11.03 MiB](https://img.shields.io/badge/Idle_RAM-11.03_MiB-09695c)](#why-margin)
 [![Zero Dependencies](https://img.shields.io/badge/Zero_Dependencies-24292f)](Package.swift)
 [![MIT License](https://img.shields.io/badge/MIT_License-24292f)](LICENSE)
 [![Latest Release](https://img.shields.io/github/v/release/jimitit/margin?label=Latest%20Release&color=09695c)](https://github.com/jimitit/margin/releases/latest)
 
-**Fix grammar or rewrite selected text with Claude, right where you’re writing.** Select a sentence, press **⌃⌥R**, then press **1** to fix it in place. Working from a PDF or a read-only page? Copy the result instead.
+**Fix grammar or rewrite selected text with Claude or DeepSeek, right where you’re writing.** Select a sentence, press **⌃⌥R**, then press **1** to fix it in place. Working from a PDF or a read-only page? Copy the result instead.
 
 [**Download Margin.dmg**](https://github.com/jimitit/margin/releases/latest/download/Margin.dmg) · Apple silicon and Intel · macOS 14+ · [Installation guide](#install--gatekeeper)
 
@@ -22,20 +22,20 @@ The entire universal download fits in **under 1 MB**. Margin runs in the menu ba
 
 | Footprint | Measured size or usage |
 | --- | --- |
-| Universal `Margin.dmg` | **854 KB** · 854,432 bytes |
-| Universal `Margin.app` | **1,264 KB** · 1,264,134 bytes |
-| Apple silicon · arm64 | 658 KB app · 561 KB executable |
-| Intel · x86_64 | 682 KB app · 586 KB executable |
-| Idle memory | **16.1875 MiB** physical footprint · 32.58 MiB resident (RSS) |
-| Idle CPU | **0.0%** median · 0.0–0.1% observed |
+| Universal `Margin.dmg` | **874 KB** · 873,883 bytes |
+| Universal `Margin.app` | **1,314 KB** · 1,313,878 bytes |
+| Apple silicon · arm64 | 691 KB app (691,286 bytes) · 595 KB executable (594,848 bytes) |
+| Intel · x86_64 | 699 KB app (699,190 bytes) · 603 KB executable (602,752 bytes) |
+| Idle memory | **11.03 MiB** physical footprint · 28.13 MiB resident (RSS) |
+| Idle CPU | **0.1%** median · 0.0–0.1% observed |
 | Implementation | 100% native Swift · AppKit + SwiftUI · zero Electron · zero third-party packages |
 
 <details>
 <summary>How we measured</summary>
 
-Sizes use 1 KB = 1,000 bytes. App sizes sum the files inside the v0.1.1 bundle. Single-architecture measurements use copies of the same bundle with the executable thinned using `lipo`.
+Sizes use 1 KB = 1,000 bytes. App sizes sum the files inside the v0.2.0 bundle. Single-architecture measurements use copies of the same bundle with the executable thinned using `lipo`.
 
-Idle figures are medians of five samples from the installed click-fix build on an Intel Mac running macOS 26.7.3. We used `proc_pid_rusage` for physical footprint and RSS and `ps` for CPU. Memory and CPU vary with activity and hardware.
+Idle figures are medians of five samples from the installed v0.2.0 build on an Intel Mac running macOS 26.7.3. We used `proc_pid_rusage` for physical footprint and RSS and `ps` for CPU. Memory and CPU vary with activity and hardware.
 
 </details>
 
@@ -44,12 +44,18 @@ Idle figures are medians of five samples from the installed click-fix build on a
 - **Edit in place or copy.** Replace text in supported editors. On read-only pages and PDFs, review the rewrite and copy it.
 - **Three ways to start.** Use **⌃⌥R**, right-click → **Services → Rewrite with Margin**, or click the optional floating pencil. Exclude individual apps in Settings.
 - **Review the changes.** Choose a concise rewrite, a client-ready message, a shorter version or your own instruction. See additions and deletions inline, then press Space to read the clean version.
-- **Choose your provider.** Bring your own Anthropic key for Claude Sonnet 5.5 or use OpenRouter. Margin stores each key in macOS Keychain.
+- **Choose your provider.** Use Claude Sonnet 5.5 through Anthropic or OpenRouter, or connect directly to DeepSeek. Bring your own key for each provider. Margin stores them separately in macOS Keychain.
 
 <p>
   <img src="docs/images/diff.png" width="372" alt="Inline diff with removed words struck through and additions underlined">
   <img src="docs/images/trigger.png" width="120" alt="Floating pencil button shown after selection">
 </p>
+
+### Using DeepSeek
+
+Select **DeepSeek** in the setup guide, enter your DeepSeek API key and click **Test Fix Grammar**. To change models, open Margin in the menu bar and edit **Model**. The default is `deepseek-chat`. You can enter `deepseek-reasoner` or any model ID available to your DeepSeek account. Your Claude model stays unchanged.
+
+DeepSeek [announced the retirement of the two legacy names](https://api-docs.deepseek.com/updates/). Margin sends the selected name first. If DeepSeek rejects a legacy name as unavailable, Margin retries once with [`deepseek-flash`](https://api-docs.deepseek.com/quick_start/pricing), with thinking off for chat and on for reasoner. Custom model IDs are sent as entered.
 
 ## Install & Gatekeeper
 
@@ -88,7 +94,7 @@ Open Margin with **⌃⌥R** (Control–Option–R) or right-click → **Service
 ## Privacy
 
 - Margin stores each provider’s API key in macOS Keychain.
-- When you run an edit, Margin sends the selected text and instructions directly to the Anthropic API by default. Choosing OpenRouter routes requests through OpenRouter. There is no Margin server.
+- When you run an edit, Margin sends the selected text and instructions directly to the Anthropic API by default. Choosing OpenRouter routes requests through OpenRouter. Choosing DeepSeek sends requests directly to `api.deepseek.com`. There is no Margin server.
 - Selection capture can temporarily use the clipboard. **Copy** intentionally replaces its contents.
 - Local diagnostics in `~/Library/Logs/Margin/capture.log` record capture metadata such as app bundle IDs, selection lengths and clipboard types. They exclude text, URLs and keys.
 

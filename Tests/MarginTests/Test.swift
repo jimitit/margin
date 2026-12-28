@@ -33,7 +33,7 @@ import Testing
     #expect(try e.restore(e.masked) == e.source)
     #expect(throws: Problem.unsafe) { try e.restore(e.masked + " —") }
     #expect(throws: Problem.unsafe) { try e.restore("missing") }
-    let req = try e.request(key: "dummy", model: Edit.models[0], router: false)
+    let req = try e.request(key: "dummy", model: Edit.models[0], provider: .anthropic)
     #expect(req.url?.absoluteString == "https://api.anthropic.com/v1/messages")
     #expect(req.value(forHTTPHeaderField: "x-api-key") == "dummy")
     #expect(req.httpMethod == "POST")
@@ -41,7 +41,7 @@ import Testing
     #expect(body["model"] as? String == "claude-sonnet-5-5")
     #expect((body["thinking"] as? [String: String])?["type"] == "between_tools")
     #expect((body["messages"] as? [[String: String]])?.first?["content"] == e.masked)
-    let route = try e.request(key: "dummy2", model: Edit.models[1], router: true)
+    let route = try e.request(key: "dummy2", model: Edit.models[1], provider: .openRouter)
     #expect(route.url?.host == "openrouter.ai")
     #expect(route.value(forHTTPHeaderField: "Authorization") == "Bearer dummy2")
     #expect(route.value(forHTTPHeaderField: "x-api-key") == nil)
@@ -56,7 +56,7 @@ import Testing
   #expect(
     try e.parse(
       Data(#"{"choices":[{"finish_reason":"stop","message":{"content":"Hi"}}]}"#.utf8), 200,
-      router: true) == "Hi")
+      provider: .openRouter) == "Hi")
   for (status, p) in [
     (401, Problem.key), (429, .limit), (500, .server), (503, .server), (200, .response),
     (400, .response),
@@ -106,7 +106,7 @@ import Testing
   let editor = Edit(String(repeating: "a", count: 10000), 0)
   #expect(try editor.restore(editor.masked) == editor.source)
   let task = Task {
-    try await editor.run(key: "demo", model: Edit.models[0], router: false, mock: true)
+    try await editor.run(key: "demo", model: Edit.models[0], provider: .anthropic, mock: true)
   }
   task.cancel()
   do {
@@ -119,7 +119,7 @@ import Testing
   var outputs = Set<String>()
   for i in 0...4 {
     let result = try await Edit(input, i, "confirm").run(
-      key: "demo", model: Edit.models[0], router: false, mock: true)
+      key: "demo", model: Edit.models[0], provider: .anthropic, mock: true)
     #expect(result.hasSuffix("@Sam `now`."))
     #expect(!result.contains("teh"))
     outputs.insert(result)
@@ -129,7 +129,7 @@ import Testing
 
 @Test func modelPolicies() throws {
   for model in Edit.models {
-    let req = try Edit("test", 0).request(key: "demo", model: model, router: false)
+    let req = try Edit("test", 0).request(key: "demo", model: model, provider: .anthropic)
     let json = try JSONSerialization.jsonObject(with: req.httpBody!) as! [String: Any]
     let thinking = (json["thinking"] as? [String: String])?["type"]
     if model == Edit.models[1] {
