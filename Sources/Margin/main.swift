@@ -50,6 +50,7 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
   var service = false, returned: String?
   var work: Task<Void, Never>?
   var serial = 0
+  var transferring = false
   var clipboardSnapshot: (Snapshot, Int)?
   lazy var panel = Palette()
   lazy var chip = Palette()
@@ -123,6 +124,7 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     notice = hotkey.bind(shortcut) ? "" : "Shortcut in use"
   }
   @objc func toggle() {
+    guard !transferring else { return }
     if panel.isVisible {
       close()
       return
@@ -278,7 +280,8 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
       [weak self] e in
       guard let self else { return }
       self.hideChip()
-      guard e.type == .leftMouseUp, self.trusted, !self.panel.isVisible,
+      guard e.type == .leftMouseUp, self.trusted, !self.panel.isVisible, !self.transferring,
+        self.clipboardSnapshot == nil,
         !Guardrail.skip(
           NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "", secure: false,
           automatic: true, block: self.block),
@@ -299,33 +302,58 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     chipFocus = nil
   }
   @objc func chipClick() {
-    guard let f = chipFocus, f.valid() else {
+    // The mouse path never falls back to a synthetic Copy.
+    guard !transferring, !service, !panel.isVisible, let f = chipFocus,
+      f.valid(requireSelection: true)
+    else {
       hideChip()
       return
     }
-    trigger()
+    anchor = NSEvent.mouseLocation
+    focus = f
+    begin(f.text)
   }
   func trigger() {
+    guard !transferring, !service, clipboardSnapshot == nil else { return }
     if panel.isVisible && page != .welcome {
       panel.makeKeyAndOrderFront(nil)
       return
     }
-    guard !service, clipboardSnapshot == nil, !IsSecureEventInputEnabled(),
+    guard let host = NSWorkspace.shared.frontmostApplication,
       !Guardrail.skip(
-        NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "", secure: false,
-        automatic: false)
+        host.bundleIdentifier ?? "", secure: IsSecureEventInputEnabled(), automatic: false)
     else { return }
     anchor = NSEvent.mouseLocation
     guard trusted else {
       show(.denied)
       return
     }
-    guard let f = Focus.current() else {
-      show(.empty)
+    if panel.isVisible { close() }
+    hideChip()
+    if let f = Focus.current(), f.pid == host.processIdentifier {
+      focus = f
+      begin(f.text)
       return
     }
-    focus = f
-    begin(f.text)
+    guard Focus.eligible(host), !Focus.secure else { return }
+    transferring = true
+    Task { @MainActor in
+      defer { transferring = false }
+      let captured = await captureCopy(on: .general) {
+        guard let copy = CommandKey(kVK_ANSI_C), Focus.eligible(host), !Focus.secure else {
+          return false
+        }
+        copy.send(to: host.processIdentifier)
+        return true
+      }
+      guard Focus.eligible(host), !Focus.secure else { return }
+      guard let captured else {
+        show(.empty)
+        return
+      }
+      focus = Focus(host: host, element: nil, selection: captured)
+      begin(captured.text)
+    }
   }
   func clipboard() {
     guard !service else { return }
@@ -345,7 +373,7 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
   @objc func rewrite(
     _ b: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>
   ) {
-    guard !service, !panel.isVisible || page == .welcome,
+    guard !service, !transferring, !panel.isVisible || page == .welcome,
       proof
         || (!IsSecureEventInputEnabled() && !Focus.secure
           && !Guardrail.skip(
@@ -422,17 +450,34 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
       close()
       return
     }
-    panel.orderOut(nil)
-    let board = NSPasteboard.general
-    guard let target = focus, target.valid(), let saved = Snapshot(board),
-      let down = CGEvent(
-        keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: true),
-      let up = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: false)
-    else {
+    guard !transferring, let target = focus, Focus.eligible(target.host) else {
       show(.copy)
       return
     }
-    guard target.valid(), board.changeCount == saved.revision else {
+    panel.orderOut(nil)
+    if target.selection.range == nil {
+      // Never pull another app out of the foreground to finish a stale edit.
+      guard Focus.eligible(target.host) else {
+        show(.copy)
+        return
+      }
+      target.host.activate(options: [])
+      transferring = true
+      let editID = serial
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+        self.transferring = false
+        guard self.serial == editID else { return }
+        self.paste(into: target)
+      }
+    } else {
+      paste(into: target)
+    }
+  }
+  private func paste(into target: Focus) {
+    let board = NSPasteboard.general
+    guard target.valid(), let saved = Snapshot(board), let paste = CommandKey(kVK_ANSI_V),
+      target.valid(), board.changeCount == saved.revision
+    else {
       show(.copy)
       return
     }
@@ -443,10 +488,7 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
       return
     }
     clipboardSnapshot = (saved, board.changeCount)
-    down.flags = .maskCommand
-    up.flags = .maskCommand
-    down.postToPid(target.pid)
-    up.postToPid(target.pid)
+    paste.send(to: target.pid)
     close()
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { self.restore() }
   }

@@ -19,8 +19,47 @@ struct Guardrail {
         .contains { !$0.isEmpty && app.contains($0) }
   }
 }
+struct Selection {
+  let text: String
+  let range: CFRange?
+
+  init?(_ text: String?, range: CFRange?) {
+    guard let text, !text.isEmpty else { return nil }
+    self.text = text
+    self.range = range.flatMap { $0.location >= 0 && $0.length > 0 ? $0 : nil }
+  }
+
+  func matches(_ current: Selection?, sameField: Bool) -> Bool {
+    guard let range else {
+      // Chromium may expose only the text, or no selection attributes at all.
+      return current == nil || current?.text == text
+    }
+    guard sameField, let current, let other = current.range else { return false }
+    return text == current.text && range.location == other.location && range.length == other.length
+  }
+}
+
 struct Focus {
-  let element: AXUIElement, text: String, range: CFRange, pid: pid_t
+  let host: NSRunningApplication
+  let element: AXUIElement?
+  let selection: Selection
+  var text: String { selection.text }
+  var pid: pid_t { host.processIdentifier }
+  private static var hinted = Set<pid_t>()
+
+  static func accepts(pid: pid_t, front: pid_t?, terminated: Bool, secure: Bool) -> Bool {
+    pid > 0 && pid == front && !terminated && !secure
+  }
+
+  static func eligible(_ host: NSRunningApplication) -> Bool {
+    AXIsProcessTrusted()
+      && !Guardrail.skip(host.bundleIdentifier ?? "", secure: false, automatic: false)
+      && accepts(
+        pid: host.processIdentifier,
+        front: NSWorkspace.shared.frontmostApplication?.processIdentifier,
+        terminated: host.isTerminated, secure: IsSecureEventInputEnabled())
+  }
+
   static func attr(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
     var value: CFTypeRef?
     guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else {
@@ -45,31 +84,66 @@ struct Focus {
     return protected(obj as! AXUIElement)
   }
   static func current() -> Focus? {
-    guard AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
-      let host = NSWorkspace.shared.frontmostApplication,
-      !Guardrail.skip(host.bundleIdentifier ?? "", secure: false, automatic: false)
-    else { return nil }
+    guard let host = NSWorkspace.shared.frontmostApplication, eligible(host) else { return nil }
     let app = AXUIElementCreateApplication(host.processIdentifier)
     AXUIElementSetMessagingTimeout(app, 0.25)
-    guard let obj = attr(app, kAXFocusedUIElementAttribute),
-      CFGetTypeID(obj) == AXUIElementGetTypeID()
-    else { return nil }
-    let field = obj as! AXUIElement
-    AXUIElementSetMessagingTimeout(field, 0.25)
-    guard !protected(field),
-      let text = attr(field, kAXSelectedTextAttribute) as? String,
-      let value = attr(field, kAXSelectedTextRangeAttribute),
-      CFGetTypeID(value) == AXValueGetTypeID()
-    else { return nil }
-    var range = CFRange()
-    guard AXValueGetValue(value as! AXValue, .cfRange, &range), range.length > 0 else { return nil }
-    return Focus(element: field, text: text, range: range, pid: host.processIdentifier)
+    func read() -> (focus: Focus?, secure: Bool) {
+      guard let obj = attr(app, kAXFocusedUIElementAttribute),
+        CFGetTypeID(obj) == AXUIElementGetTypeID()
+      else { return (nil, false) }
+      let field = obj as! AXUIElement
+      AXUIElementSetMessagingTimeout(field, 0.25)
+      guard !protected(field) else { return (nil, true) }
+      guard let text = attr(field, kAXSelectedTextAttribute) as? String, !text.isEmpty else {
+        return (nil, false)
+      }
+      var range = CFRange()
+      if let value = attr(field, kAXSelectedTextRangeAttribute),
+        CFGetTypeID(value) == AXValueGetTypeID(), AXValueGetType(value as! AXValue) == .cfRange
+      {
+        _ = AXValueGetValue(value as! AXValue, .cfRange, &range)
+      }
+      let selection = Selection(text, range: range)
+      return (selection.map { Focus(host: host, element: field, selection: $0) }, false)
+    }
+    var result = read()
+    if result.focus == nil, !result.secure, hinted.insert(host.processIdentifier).inserted {
+      for hint in ["AXManualAccessibility", "AXEnhancedUserInterface"] {
+        AXUIElementSetAttributeValue(app, hint as CFString, kCFBooleanTrue)
+        result = read()
+        if result.focus != nil || result.secure { break }
+      }
+    }
+    return eligible(host) ? result.focus : nil
   }
-  func valid() -> Bool {
-    guard let other = Self.current() else { return false }
-    return pid == other.pid && CFEqual(element, other.element)
-      && range.location == other.range.location && range.length == other.range.length
-      && text == other.text
+
+  func valid(requireSelection: Bool = false) -> Bool {
+    guard Self.eligible(host) else { return false }
+    let current = Self.current()
+    if requireSelection && current == nil { return false }
+    guard !Self.secure, Self.eligible(host) else { return false }
+    let sameField =
+      element.map { field in current?.element.map { CFEqual(field, $0) } ?? false } ?? false
+    return selection.matches(current?.selection, sameField: sameField)
+  }
+}
+
+/// A private source prevents the shortcut's Shift or Option flag leaking into Copy/Paste.
+struct CommandKey {
+  let down: CGEvent, up: CGEvent
+  init?(_ key: Int) {
+    guard let source = CGEventSource(stateID: .privateState),
+      let down = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(key), keyDown: true),
+      let up = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(key), keyDown: false)
+    else { return nil }
+    down.flags = .maskCommand
+    up.flags = .maskCommand
+    self.down = down
+    self.up = up
+  }
+  func send(to pid: pid_t) {
+    down.postToPid(pid)
+    up.postToPid(pid)
   }
 }
 
