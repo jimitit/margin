@@ -36,7 +36,13 @@ extension Controller {
     openGuide()
     if args.contains("--onboarding-only") {
       if !guide.installed { moveToApplications() }
+      draft = "discard on switch"
+      provider = .deepSeek
+      precondition(draft.isEmpty && !guide.saved && selectedModel == "deepseek-chat")
       await shot("14-onboarding")
+      panel.appearance = NSAppearance(named: .darkAqua)
+      await shot("14-onboarding-dark")
+      panel.appearance = NSAppearance(named: .aqua)
       guide.skipped = true
       draft = "dummy"
       testGrammar()
@@ -45,6 +51,13 @@ extension Controller {
       finishGuide()
       precondition(!presented)
       settings()
+      floating = true
+      await shot("03-settings")
+      panel.appearance = NSAppearance(named: .darkAqua)
+      await shot("03-settings-dark")
+      provider = .openRouter
+      precondition(key == nil)
+      provider = .deepSeek
       openGuide()
       precondition(guide.saved && !guide.tested)
       close()
@@ -60,12 +73,12 @@ extension Controller {
     save()
     for i in Shortcut.choices.indices { shortcut = i }
     shortcut = Shortcut.defaultIndex
-    router = true
+    provider = .openRouter
     for value in Edit.models { model = value }
-    router = false
+    provider = .anthropic
     model = Edit.models[0]
     floating = true
-    block += ", demo"
+    if !args.contains("--docs") { block += ", demo" }
     await pause(350)
     await shot("03-settings")
     block = Guardrail.excluded

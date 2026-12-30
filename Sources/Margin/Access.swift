@@ -399,14 +399,14 @@ class Shortcut {
 }
 
 enum Vault {
-  static func query(_ router: Bool) -> [String: Any] {
+  static func query(_ provider: Provider) -> [String: Any] {
     [
       kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "in.jimit.Margin",
-      kSecAttrAccount as String: router ? "OpenRouter" : "Anthropic",
+      kSecAttrAccount as String: provider.rawValue,
     ]
   }
-  static func read(_ router: Bool) -> String? {
-    var q = query(router)
+  static func read(_ provider: Provider) -> String? {
+    var q = query(provider)
     q[kSecReturnData as String] = true
     var result: CFTypeRef?
     guard SecItemCopyMatching(q as CFDictionary, &result) == errSecSuccess,
@@ -414,8 +414,8 @@ enum Vault {
     else { return nil }
     return String(data: data, encoding: .utf8)
   }
-  static func save(_ key: String, _ router: Bool) -> Bool {
-    let q = query(router)
+  static func save(_ key: String, _ provider: Provider) -> Bool {
+    let q = query(provider)
     let value = [kSecValueData as String: Data(key.utf8)]
     let status = SecItemUpdate(q as CFDictionary, value as CFDictionary)
     if status == errSecItemNotFound {

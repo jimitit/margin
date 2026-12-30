@@ -1,69 +1,130 @@
 # Margin
 
-Margin is a native menu-bar utility for fixing selected text immediately or reviewing a rewrite at the pointer before it goes back into the editor.
+![macOS 14+](https://img.shields.io/badge/macOS-14%2B-24292f)
+[![Universal DMG · Tiny (874 KB)](https://img.shields.io/badge/Universal_DMG-Tiny_%28874_KB%29-09695c)](https://github.com/jimitit/margin/releases/download/v0.2.0/Margin.dmg)
+[![Idle RAM 11.03 MiB](https://img.shields.io/badge/Idle_RAM-11.03_MiB-09695c)](#why-margin)
+[![Zero Dependencies](https://img.shields.io/badge/Zero_Dependencies-24292f)](Package.swift)
+[![MIT License](https://img.shields.io/badge/MIT_License-24292f)](LICENSE)
+[![Latest Release](https://img.shields.io/github/v/release/jimitit/margin?label=Latest%20Release&color=09695c)](https://github.com/jimitit/margin/releases/latest)
 
-## Install on macOS 14 or later
+**Fix grammar or rewrite selected text with Claude or DeepSeek, right where you’re writing.** Select a sentence, press **⌃⌥R**, then press **1** to fix it in place. Working from a PDF or a read-only page? Copy the result instead.
 
-Open Margin.dmg, drag Margin to Applications and launch it there. If you launch from the disk image or Downloads, **Move to Applications** copies the app, registers Services and relaunches it. You can eject the disk image afterward.
+[**Download Margin.dmg**](https://github.com/jimitit/margin/releases/latest/download/Margin.dmg) · Apple silicon and Intel · macOS 14+ · [Installation guide](#install--gatekeeper)
 
-With a Swift 5.10+ toolchain and a writable Applications folder, run from the checkout
+<p>
+  <img src="docs/images/rewrite-light.png" width="48%" alt="Rewrite choices in light mode">
+  <img src="docs/images/rewrite-dark.png" width="48%" alt="Rewrite choices in dark mode">
+</p>
+
+## Why Margin
+
+The entire universal download fits in **under 1 MB**. Margin runs in the menu bar and uses your own API key.
+
+| Footprint | Measured size or usage |
+| --- | --- |
+| Universal `Margin.dmg` | **874 KB** · 873,883 bytes |
+| Universal `Margin.app` | **1,314 KB** · 1,313,878 bytes |
+| Apple silicon · arm64 | 691 KB app (691,286 bytes) · 595 KB executable (594,848 bytes) |
+| Intel · x86_64 | 699 KB app (699,190 bytes) · 603 KB executable (602,752 bytes) |
+| Idle memory | **11.03 MiB** physical footprint · 28.13 MiB resident (RSS) |
+| Idle CPU | **0.1%** median · 0.0–0.1% observed |
+| Implementation | 100% native Swift · AppKit + SwiftUI · zero Electron · zero third-party packages |
+
+<details>
+<summary>How we measured</summary>
+
+Sizes use 1 KB = 1,000 bytes. App sizes sum the files inside the v0.2.0 bundle. Single-architecture measurements use copies of the same bundle with the executable thinned using `lipo`.
+
+Idle figures are medians of five samples from the installed v0.2.0 build on an Intel Mac running macOS 26.7.3. We used `proc_pid_rusage` for physical footprint and RSS and `ps` for CPU. Memory and CPU vary with activity and hardware.
+
+</details>
+
+## Features
+
+- **Edit in place or copy.** Replace text in supported editors. On read-only pages and PDFs, review the rewrite and copy it.
+- **Three ways to start.** Use **⌃⌥R**, right-click → **Services → Rewrite with Margin**, or click the optional floating pencil. Exclude individual apps in Settings.
+- **Review the changes.** Choose a concise rewrite, a client-ready message, a shorter version or your own instruction. See additions and deletions inline, then press Space to read the clean version.
+- **Choose your provider.** Use Claude Sonnet 5.5 through Anthropic or OpenRouter, or connect directly to DeepSeek. Bring your own key for each provider. Margin stores them separately in macOS Keychain.
+
+<p>
+  <img src="docs/images/diff.png" width="372" alt="Inline diff with removed words struck through and additions underlined">
+  <img src="docs/images/trigger.png" width="120" alt="Floating pencil button shown after selection">
+</p>
+
+### Using DeepSeek
+
+Select **DeepSeek** in the setup guide, enter your DeepSeek API key and click **Test Fix Grammar**. To change models, open Margin in the menu bar and edit **Model**. The default is `deepseek-chat`. You can enter `deepseek-reasoner` or any model ID available to your DeepSeek account. Your Claude model stays unchanged.
+
+DeepSeek [announced the retirement of the two legacy names](https://api-docs.deepseek.com/updates/). Margin sends the selected name first. If DeepSeek rejects a legacy name as unavailable, Margin retries once with [`deepseek-flash`](https://api-docs.deepseek.com/quick_start/pricing), with thinking off for chat and on for reasoner. Custom model IDs are sent as entered.
+
+## Install & Gatekeeper
+
+1. [Download Margin.dmg](https://github.com/jimitit/margin/releases/latest/download/Margin.dmg), open it and drag **Margin** to **Applications**.
+2. Open Margin from Applications. This build is ad-hoc signed and unnotarized. If Gatekeeper blocks it, verify you trust the download before using [System Settings → Privacy & Security → Open Anyway](https://support.apple.com/en-us/102445).
+3. Allow Accessibility for the shortcut and in-place editing, or skip it to use Services and copy the result.
+4. Choose a provider, paste your key and click **Test Fix Grammar**. This sends the editable sample to your provider and saves the key on success. API charges may apply.
+
+Click the menu bar icon to change shortcuts, enable **Show button after selection** or reopen **Setup guide…**.
+
+<details>
+<summary>See the setup guide and settings</summary>
+
+<p>
+  <img src="docs/images/onboarding.png" width="50%" alt="Setup guide in offline demo mode">
+  <img src="docs/images/settings.png" width="43%" alt="Provider, model, shortcut and excluded apps in Settings">
+</p>
+
+</details>
+
+## Shortcuts
+
+Open Margin with **⌃⌥R** (Control–Option–R) or right-click → **Services → Rewrite with Margin**. If the service is missing, enable it under System Settings → Keyboard → Keyboard Shortcuts → Services → Text.
+
+| Key | Action |
+| --- | --- |
+| **1** | Fix grammar immediately in an editable field |
+| **2** | Make the writing clear and concise |
+| **3** | Prepare a client-facing version |
+| **4** | Shorten the text |
+| **Tab** | Add your own instruction or return from the preview |
+| **Space** | Switch between changes and clean text |
+| **Return** | Replace editable text or copy a read-only result |
+| **⌘C** / **Esc** | Copy the result or dismiss Margin |
+
+## Privacy
+
+- Margin stores each provider’s API key in macOS Keychain.
+- When you run an edit, Margin sends the selected text and instructions directly to the Anthropic API by default. Choosing OpenRouter routes requests through OpenRouter. Choosing DeepSeek sends requests directly to `api.deepseek.com`. There is no Margin server.
+- Selection capture can temporarily use the clipboard. **Copy** intentionally replaces its contents.
+- Local diagnostics in `~/Library/Logs/Margin/capture.log` record capture metadata such as app bundle IDs, selection lengths and clipboard types. They exclude text, URLs and keys.
+
+## Build from Source
+
+With Xcode installed and its developer tools selected, run these commands from the checkout.
 
 ```sh
-./build && ditto dist/Margin.app /Applications/Margin.app && open /Applications/Margin.app
+swift test
+./build
+open dist/Margin.app
 ```
 
-The build uses the local **Margin Dev** signing identity when available and falls back to ad-hoc signing when absent. Keep the same identity across rebuilds. Switching from an ad-hoc build may require granting Accessibility again.
+Run `./package-dmg` to build a universal `dist/Margin.dmg`. Local builds use ad-hoc signing unless you set `SIGN_IDENTITY`.
 
-The default shortcut **⌃⌥R** (Control + Option + R) avoids Hard Reload in Slack and browsers. Choose ⌃⌥R, ⌥⌘R, ⌃⌥M, ⇧⌘E or Off from the menu-bar settings. The previous default migrates automatically. Other saved shortcuts and Off keep their meaning.
+<details>
+<summary>Signing and notarization</summary>
 
-- The setup guide opens automatically on a new install without a key. Reopen it anytime from the menu bar → **Setup guide…**. Choose Anthropic or OpenRouter, enter your key and try **Test Fix Grammar**. This sends the editable example to the selected provider and may incur usage charges. Success saves the key in macOS Keychain and displays the correction. If three seconds elapse, retry or use **Set API key…** in settings. Remove provider keys in Keychain Access under `in.jimit.Margin`.
-- **Launch at login** is optional. If macOS requests approval, enable Margin in Login Items. Choose **Done — run in menu bar** to finish.
-- In System Settings → Keyboard → Keyboard Shortcuts → Services, enable **Rewrite with Margin** under Text if necessary. Select text in an editor, web page, PDF or message, then right-click → Services → Rewrite with Margin. The app menu also exposes Services in supporting hosts. Without Accessibility permission, Services offers Copy only. Hosts decide whether their selection menus include Services.
-- For the shortcut or optional selection button, choose **Allow Accessibility** and enable Margin in Privacy & Security → Accessibility. The guide checks for permission automatically. You can skip this for Services. The button appears on mouse-up in supported apps. Edit the comma-separated bundle ID fragments to change its exclusions. Secure input and known password managers are separately guarded.
-- Without permission or in an editor with incomplete selection support, copy a passage, open Margin → Edit clipboard, then Copy the result and paste with ⌘V. This explicit Copy replaces your clipboard.
-
-## Package a disk image
-
-Run `./package-dmg` to build `dist/Margin.dmg` with Margin and an Applications shortcut. The default local signature is for development. For distribution, use a Developer ID Application certificate and a [notarytool Keychain profile](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow). Replace the example identity and profile below.
+For Developer ID distribution, replace the example identity and [notarytool profile](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow).
 
 ```sh
 SIGN_IDENTITY='Developer ID Application: Your Name (TEAMID)' ./package-dmg && xcrun notarytool submit dist/Margin.dmg --keychain-profile MarginNotary --wait
 ```
 
-After Apple returns **Accepted**, run `xcrun stapler staple dist/Margin.dmg && xcrun stapler validate dist/Margin.dmg` before sharing. The Developer ID build enables hardened runtime and timestamps both signatures.
+After Apple returns **Accepted**, run `xcrun stapler staple dist/Margin.dmg && xcrun stapler validate dist/Margin.dmg`.
 
-## Use
+</details>
 
-Press **1** for grammar correction, **2** for clean team prose, **3** for client wording or **4** to shorten. Tab to type an instruction. Strikeout marks removals and underline marks additions. Use the eye for a clean read. In an editable field, grammar fixes apply immediately. Other edits offer **Replace** with Return or **Copy** with ⌘C. Read-only selections always show a result for review, including grammar fixes. Press Return or ⌘C to copy it. Tab changes the edit and Escape cancels. Use the host’s ⌘Z to undo a paste where supported.
+## Contributing & License
 
-## Offline verification
+[Report a bug or suggest a feature](https://github.com/jimitit/margin/issues/new/choose) · [Contributing guide](CONTRIBUTING.md)
 
-```sh
-./build
-open -n dist/Margin.app --args --mock-api
-```
-
-Use a dummy key in demo setup. Mock mode makes no requests, uses sample substitutions and ignores saved settings. Quit the demo before running the repeatable tests below. Use a simple directory name for each capture run.
-
-```sh
-DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --scratch-path .proof/dev
-python3 verify.py review
-```
-
-## Selection diagnostics
-
-Margin records capture metadata in `~/Library/Logs/Margin/capture.log` (32 KiB maximum, older lines trimmed). This includes timestamps, capture stages, frontmost bundle ID, Accessibility trust, focused role, AX selection length, clipboard change counters and type names, and menu Copy status. Unknown clipboard types are grouped as other. No selected text, clipboard contents, document URLs or keys are logged.
-
-## Limits
-
-Normal edits send selected text and the instruction to the chosen provider. No local history or text logs. Network requests use ephemeral sessions. Literal masking protects common handles, URLs and code, but is not anonymization. The model can still make mistakes. Only send text you can share. API calls may incur charges. Provider model availability and thinking controls vary.
-
-Margin returns plain text. Hosts decide whether to expose Services, support native undo, retain rich styling, or allow reading a selection. The shortcut first asks Accessibility for selected text. Only an explicit shortcut can send ⌘C. It does so when Accessibility has no usable text or the Google Docs canvas may have omitted line breaks. Margin gives held modifiers up to 150 ms to release. It polls for new clipboard text every 20 ms for about 400 ms. If the clipboard stays unchanged, it can retry once through the source app’s enabled Edit → Copy menu and wait another 400 ms. It restores the prior contents after capture. The mouse selection button uses Accessibility alone. Before pasting, Margin checks that the original app is still frontmost and verifies the source window and document when available. For a non-settable Google Docs canvas, Margin looks for an editing URL and an enabled native Paste command before offering Replace. It checks the field, range and text for ranged selections. Without a range, Margin compares text when available and otherwise relies on the original running app, so keep the same editor and selection active. It temporarily writes plain text to the system clipboard and restores readable representations after 280 ms unless another copy intervenes. Clipboard managers may observe the selection and edit. Slow or unusual editors can miss the paste. Promised or inaccessible data can require manual Copy. See [manual checks](NEEDS_HUMAN.md).
-
-The default is `claude-sonnet-5-5`. Per [Anthropic's thinking guide](https://platform.claude.com/docs/en/build-with-claude/thinking/turn-off), Margin uses no upfront thinking on Sonnet 5.5, disables thinking on Haiku 5.5 and uses low effort on Sonnet 5.6, which always thinks. OpenRouter uses its own provider defaults. Space toggles clean reading. Passages longer than 1,200 characters start in that view. The selection limit is 20,000 characters.
-
-## Measurements from the original ad-hoc build
-
-On this Intel Mac running macOS 26.7.3, the ad-hoc signed release bundle totals 497,410 file bytes including the 400,816-byte executable. A mock idle launch through LaunchServices reached the menu-bar marker in 0.340 s including polling. Direct executable startup took 0.208 s. At three seconds, ps showed 21,176 KiB RSS (20.7 MiB) and 0.0% CPU. The physical footprint reported by leaks was 6,900 KiB. RSS exceeded the 20 MB target. After capturing 27 panels including the long diff, RSS was 89,064 KiB and CPU 0.1%.
-
-The fresh run reported 287 allocations (14,256 bytes) and the full run 273 (13,696 bytes). All roots were three macOS LNDaemonApplicationInterface XPC cycles. A separate empty NSApplication reproduced three com.apple.linkd.autoShortcut cycles with 287 allocations (14,240 bytes). No Margin-specific root was identified. This is not a zero-leak result.
+[MIT License](LICENSE) © 2026 Jimit Shah

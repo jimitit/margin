@@ -1,8 +1,11 @@
 import Cocoa
 
 final class Palette: NSPanel {
-  override var canBecomeKey: Bool { true }
-  init() {
+  static func trigger() -> Palette { Palette(acceptsKeyboard: false) }
+  private let acceptsKeyboard: Bool
+  override var canBecomeKey: Bool { acceptsKeyboard }
+  init(acceptsKeyboard: Bool = true) {
+    self.acceptsKeyboard = acceptsKeyboard
     super.init(
       contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
       defer: false)

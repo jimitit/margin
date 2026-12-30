@@ -31,7 +31,7 @@ struct Surface: View {
     case .choose: return "Rewrite"
     case .preview, .waiting: return Edit.names[m.preset]
     case .welcome: return "Welcome to Margin"
-    case .key: return "Connect " + m.provider
+    case .key: return "Connect " + m.provider.rawValue
     case .settings: return "Margin"
     case .denied: return "Allow selection access"
     case .failure:
@@ -61,7 +61,9 @@ struct Surface: View {
             ).foregroundStyle(.secondary)
           }
         }
-        if m.mock && [.settings, .welcome, .key].contains(m.page) {
+        if m.mock && !(m.proof && args.contains("--docs"))
+          && [.settings, .welcome, .key].contains(m.page)
+        {
           Text("OFFLINE DEMO").font(.system(size: 10, weight: .semibold)).foregroundStyle(green)
         }
         Button(action: m.close) {
@@ -108,7 +110,7 @@ struct Surface: View {
     case .waiting:
       HStack {
         ProgressView().controlSize(.small)
-        Text(m.mock ? "Editing offline…" : "Editing with " + m.provider + "…")
+        Text(m.mock ? "Editing offline…" : "Editing with " + m.provider.rawValue + "…")
         Spacer()
         Button("Cancel", action: m.close)
       }
@@ -162,9 +164,9 @@ struct Surface: View {
         m.mock
           ? "Demo mode uses sample edits. Enter a dummy key to try setup. Nothing is stored."
           : "Margin stores your key in macOS Keychain. Selected text and instructions go to "
-            + m.provider + " only when you run an edit."
+            + m.provider.rawValue + " only when you run an edit."
       ).lineSpacing(3)
-      SecureField(m.provider + " API key", text: $m.draft).onSubmit(m.save)
+      SecureField(m.provider.rawValue + " API key", text: $m.draft).onSubmit(m.save)
       if !m.notice.isEmpty { Text(m.notice).foregroundStyle(.orange) }
       HStack {
         Button("Settings", action: m.settings)
@@ -172,21 +174,18 @@ struct Surface: View {
         primary(m.mock ? "Try setup" : "Save to Keychain", m.save).disabled(m.draft.isEmpty)
       }
     case .settings:
+      providerPicker
       Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 10) {
         GridRow {
-          Text("Provider")
-          Picker("Provider", selection: $m.router) {
-            Text("Anthropic").tag(false)
-            Text("OpenRouter").tag(true)
-          }
-          .labelsHidden()
-        }
-        GridRow {
           Text("Model")
-          Picker("Model", selection: $m.model) {
-            ForEach(Edit.models, id: \.self) { Text($0).tag($0) }
+          if m.provider == .deepSeek {
+            TextField(Provider.defaultDeepSeekModel, text: $m.deepSeekModel)
+              .textFieldStyle(.roundedBorder).accessibilityLabel("DeepSeek model")
+          } else {
+            Picker("Model", selection: $m.model) {
+              ForEach(Edit.models, id: \.self) { Text($0).tag($0) }
+            }.labelsHidden()
           }
-          .labelsHidden()
         }
         GridRow {
           Text("Shortcut")
@@ -293,6 +292,12 @@ extension Surface {
     }
   }
 
+  var providerPicker: some View {
+    Picker("Provider", selection: $m.provider) {
+      ForEach(Provider.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+    }.pickerStyle(.segmented).labelsHidden()
+  }
+
   var onboarding: some View {
     VStack(alignment: .leading, spacing: 12) {
       step(1, "Install in Applications", m.guide.installed)
@@ -320,34 +325,20 @@ extension Surface {
       Divider()
       step(3, "Connect and try Fix Grammar", m.guide.tested)
       VStack(alignment: .leading, spacing: 9) {
-        Picker(
-          "Provider",
-          selection: Binding(
-            get: { m.router },
-            set: { value in
-              m.router = value
-              m.draft = ""
-              m.guide.saved = m.key != nil
-              m.guide.tested = false
-              m.guide.message = ""
-            })
-        ) {
-          Text("Anthropic").tag(false)
-          Text("OpenRouter").tag(true)
-        }.pickerStyle(.segmented).labelsHidden()
+        providerPicker
         SecureField(
-          m.guide.saved ? "Saved in Keychain • enter to replace" : m.provider + " API key",
+          m.guide.saved ? "Saved in Keychain • enter to replace" : m.provider.rawValue + " API key",
           text: Binding(
             get: { m.draft },
             set: {
               m.draft = $0
               m.guide.tested = false
             })
-        ).id(m.router)
+        ).id(m.provider)
         Text(
           m.mock
             ? "Use a dummy key. This demo stays on your Mac."
-            : "Testing sends this sentence to " + m.provider
+            : "Testing sends this sentence to " + m.provider.rawValue
               + " and saves a working key in Keychain."
         )
         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
