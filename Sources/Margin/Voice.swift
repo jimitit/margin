@@ -285,7 +285,11 @@ final class SpeechStream {
 
 final class VoiceCapture {
   private static let queue = DispatchQueue(label: "in.jimit.Margin.speech", qos: .userInitiated)
-  private var engine: AVAudioEngine?
+  private static let devices = DispatchQueue(
+    label: "in.jimit.Margin.microphone", qos: .userInitiated)
+  private let state = NSLock()
+  private var input: VoiceInput?
+  private var receivedFrames = false
   // Accessed only on queue. Weak queue captures drop pending audio on cancellation.
   private var stream: SpeechStream?
   private var failure: VoiceError?
@@ -301,28 +305,35 @@ final class VoiceCapture {
     }
   }
 
-  func record(preferBuiltIn: Bool) throws {
-    let engine = AVAudioEngine()
-    let input = engine.inputNode
-    try Microphone.configure(input, preferBuiltIn: preferBuiltIn)
-    let format = input.inputFormat(forBus: 0)
-    guard format.sampleRate > 0, format.channelCount > 0 else { throw VoiceError.audio }
-    input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-      self?.enqueue(buffer)
-    }
-    self.engine = engine
-    do { try engine.start() } catch {
-      stop()
-      throw VoiceError.audio
+  // Keep device discovery, startup and teardown off both the UI and speech
+  // queues. Cancellation invalidates queued work even if discovery is stuck.
+  func record(_ device: VoiceInput, ready: @escaping (Bool) -> Void) {
+    state.withLock { input = device }
+    Self.devices.async { [weak self] in
+      guard let self, state.withLock({ self.input != nil }) else { return }
+      do {
+        try device.prepare { [weak self] buffer in
+          self?.process(buffer, ready: ready)
+        }
+        guard state.withLock({ self.input != nil }) else { return }
+        try device.start()
+      } catch {
+        DispatchQueue.main.async { [weak self] in
+          guard let self, self.state.withLock({ self.input != nil }) else { return }
+          ready(false)
+        }
+      }
     }
   }
   func stop() {
-    engine?.inputNode.removeTap(onBus: 0)
-    engine?.stop()
-    engine = nil
+    let device = state.withLock {
+      defer { input = nil }
+      return input
+    }
+    if let device { Self.devices.async { device.stop() } }
   }
 
-  // Neither AVAudioEngine nor a fixture reader needs to retain its buffer.
+  // Fixture readers reuse their buffer. The live delegate already owns a copy.
   func enqueue(_ buffer: AVAudioPCMBuffer) {
     guard buffer.frameLength > 0,
       let copy = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: buffer.frameLength)
@@ -333,10 +344,23 @@ final class VoiceCapture {
     for i in source.indices {
       memcpy(target[i].mData!, source[i].mData!, Int(source[i].mDataByteSize))
     }
+    process(copy)
+  }
+  private func process(_ buffer: AVAudioPCMBuffer, ready: ((Bool) -> Void)? = nil) {
     Self.queue.async { [weak self] in
-      guard let self, failure == nil else { return }
+      guard let self else { return }
+      if !receivedFrames {
+        receivedFrames = true
+        if let ready {
+          DispatchQueue.main.async { [weak self] in
+            guard let self, self.state.withLock({ self.input != nil }) else { return }
+            ready(true)
+          }
+        }
+      }
+      guard failure == nil else { return }
       do {
-        try stream?.accept(copy)
+        try stream?.accept(buffer)
         if let onPause, try stream?.pausedAfterSpeech() == true {
           self.onPause = nil
           DispatchQueue.main.async { onPause(self) }
@@ -351,6 +375,7 @@ final class VoiceCapture {
       let result: Result<VoiceCommand, VoiceError>
       do {
         if let failure { throw failure }
+        guard receivedFrames else { throw VoiceError.audio }
         guard let stream else { throw VoiceError.model }
         result = .success(try stream.finish())
       } catch { result = .failure(error as? VoiceError ?? .audio) }

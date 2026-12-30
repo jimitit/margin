@@ -1,56 +1,84 @@
 import AVFoundation
-import AudioToolbox
 import CoreAudio
 
-// Route only this engine. Never change the user's system input or output.
-enum Microphone {
-  static func builtIn() -> AudioDeviceID? {
-    var list = AudioObjectPropertyAddress(
-      mSelector: kAudioHardwarePropertyDevices,
-      mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-    let system = AudioObjectID(kAudioObjectSystemObject)
-    var size: UInt32 = 0
-    guard AudioObjectGetPropertyDataSize(system, &list, 0, nil, &size) == noErr, size > 0 else {
-      return nil
-    }
-    var devices = [AudioDeviceID](
-      repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.stride)
-    guard AudioObjectGetPropertyData(system, &list, 0, nil, &size, &devices) == noErr else {
-      return nil
-    }
-    return devices.first { device in
-      var transport = AudioObjectPropertyAddress(
-        mSelector: kAudioDevicePropertyTransportType,
-        mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-      var type: UInt32 = 0
-      var bytes = UInt32(MemoryLayout.size(ofValue: type))
-      guard AudioObjectGetPropertyData(device, &transport, 0, nil, &bytes, &type) == noErr,
-        type == kAudioDeviceTransportTypeBuiltIn
-      else { return false }
-      var streams = AudioObjectPropertyAddress(
-        mSelector: kAudioDevicePropertyStreams,
-        mScope: kAudioObjectPropertyScopeInput, mElement: kAudioObjectPropertyElementMain)
-      return AudioObjectGetPropertyDataSize(device, &streams, 0, nil, &bytes) == noErr && bytes > 0
-    }
-  }
+protocol VoiceInput: AnyObject {
+  func prepare(_ receive: @escaping (AVAudioPCMBuffer) -> Void) throws
+  func start() throws
+  func stop()
+}
 
-  static func configure(_ node: AVAudioInputNode, preferBuiltIn: Bool) throws {
-    if preferBuiltIn, var device = builtIn() {
-      guard let unit = node.audioUnit else { throw VoiceError.audio }
-      var current = AudioDeviceID(kAudioObjectUnknown)
-      var size = UInt32(MemoryLayout<AudioDeviceID>.size)
-      let status = AudioUnitGetProperty(
-        unit, kAudioOutputUnitProperty_CurrentDevice,
-        kAudioUnitScope_Global, 0, &current, &size)
-      if status != noErr || current != device {
-        guard
-          AudioUnitSetProperty(
-            unit, kAudioOutputUnitProperty_CurrentDevice,
-            kAudioUnitScope_Global, 0, &device, UInt32(MemoryLayout<AudioDeviceID>.size)) == noErr
-        else { throw VoiceError.audio }
+// Choose the source before constructing the capture graph. Retargeting an
+// AVAudioEngine I/O unit can race its Bluetooth device change listener and
+// leave inputFormat(forBus:) waiting indefinitely for the hardware format.
+final class Microphone: NSObject, VoiceInput, AVCaptureAudioDataOutputSampleBufferDelegate {
+  private let preferBuiltIn: Bool
+  private var session: AVCaptureSession?
+  private var receive: ((AVAudioPCMBuffer) -> Void)?
+  private static let buffers = DispatchQueue(label: "in.jimit.Margin.buffers")
+
+  init(preferBuiltIn: Bool) { self.preferBuiltIn = preferBuiltIn }
+
+  static func device(preferBuiltIn: Bool) -> AVCaptureDevice? {
+    if preferBuiltIn {
+      let devices = AVCaptureDevice.DiscoverySession(
+        deviceTypes: [.microphone], mediaType: .audio, position: .unspecified
+      ).devices
+      if let builtIn = devices.first(where: {
+        $0.isConnected && $0.transportType == Int32(kAudioDeviceTransportTypeBuiltIn)
+      }) {
+        return builtIn
       }
     }
-    let hardware = node.inputFormat(forBus: 0)
-    guard hardware.sampleRate > 0, hardware.channelCount > 0 else { throw VoiceError.audio }
+    return AVCaptureDevice.default(for: .audio)
+  }
+
+  func prepare(_ receive: @escaping (AVAudioPCMBuffer) -> Void) throws {
+    guard let device = Self.device(preferBuiltIn: preferBuiltIn) else { throw VoiceError.audio }
+    let input = try AVCaptureDeviceInput(device: device)
+    let session = AVCaptureSession()
+    guard session.canAddInput(input) else { throw VoiceError.audio }
+    session.addInput(input)
+    let output = AVCaptureAudioDataOutput()
+    guard session.canAddOutput(output) else { throw VoiceError.audio }
+    self.receive = receive
+    output.setSampleBufferDelegate(self, queue: Self.buffers)
+    session.addOutput(output)
+    self.session = session
+  }
+
+  func start() throws {
+    guard let session else { throw VoiceError.audio }
+    session.startRunning()
+    guard session.isRunning else { throw VoiceError.audio }
+  }
+
+  func stop() {
+    session?.stopRunning()
+    session = nil
+  }
+
+  static func pcm(_ sample: CMSampleBuffer) -> AVAudioPCMBuffer? {
+    guard let description = sample.formatDescription,
+      CMFormatDescriptionGetMediaSubType(description) == kAudioFormatLinearPCM
+    else { return nil }
+    let format = AVAudioFormat(cmAudioFormatDescription: description)
+    guard format.sampleRate > 0, format.channelCount > 0, sample.numSamples > 0,
+      let buffer = AVAudioPCMBuffer(
+        pcmFormat: format, frameCapacity: AVAudioFrameCount(sample.numSamples))
+    else { return nil }
+    buffer.frameLength = buffer.frameCapacity
+    guard
+      CMSampleBufferCopyPCMDataIntoAudioBufferList(
+        sample, at: 0,
+        frameCount: Int32(sample.numSamples), into: buffer.mutableAudioBufferList) == noErr
+    else { return nil }
+    return buffer
+  }
+
+  func captureOutput(
+    _ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
+    from connection: AVCaptureConnection
+  ) {
+    if let buffer = Self.pcm(sampleBuffer) { receive?(buffer) }
   }
 }

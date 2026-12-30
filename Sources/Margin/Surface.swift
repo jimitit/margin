@@ -160,6 +160,8 @@ struct Surface: View {
               .contentShape(Rectangle())
           }.buttonStyle(.plain).help("Click once to finish on a pause, or hold Space to talk.")
         case .permission: Text("Waiting for microphone access…")
+        case .starting:
+          Button("Starting microphone… Cancel", action: m.releaseVoice).buttonStyle(.plain)
         case .listening:
           Button(action: m.releaseVoice) {
             Label(

@@ -2,7 +2,7 @@ import AVFoundation
 import Cocoa
 
 enum VoicePhase: Equatable {
-  case idle, permission, listening, processing, heard
+  case idle, permission, starting, listening, processing, heard
 }
 
 extension Controller {
@@ -73,19 +73,47 @@ extension Controller {
     }
     let capture = VoiceCapture(voiceLanguage, models: models, onPause: click ? onPause : nil)
     voice = capture
-    do {
-      if !proof { try capture.record(preferBuiltIn: preferBuiltIn) }
-      voicePhase = .listening
-      voiceTimer = Timer.scheduledTimer(withTimeInterval: 20, repeats: false) { [weak self] _ in
-        self?.cancelVoice("Try a shorter command. The limit is 20 seconds.")
+    voicePhase = .starting
+    if proof {
+      microphoneReady(true)
+    } else {
+      voiceTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: false) {
+        [weak self, weak capture] _ in
+        guard let self, let capture, self.voice === capture, self.voicePhase == .starting else {
+          return
+        }
+        self.cancelVoice("The microphone didn’t start. Check Microphone in Settings and try again.")
       }
-    } catch { cancelVoice(VoiceError.audio.rawValue) }
+      capture.record(Microphone(preferBuiltIn: preferBuiltIn)) { [weak self, weak capture] ready in
+        guard let self, let capture, self.voice === capture, self.voicePhase == .starting else {
+          return
+        }
+        self.microphoneReady(ready)
+      }
+    }
+    resize()
+  }
+
+  private func microphoneReady(_ ready: Bool) {
+    voiceTimer?.invalidate()
+    guard ready else {
+      cancelVoice(VoiceError.audio.rawValue)
+      return
+    }
+    voicePhase = .listening
+    voiceTimer = Timer.scheduledTimer(withTimeInterval: 20, repeats: false) { [weak self] _ in
+      self?.cancelVoice("Try a shorter command. The limit is 20 seconds.")
+    }
     resize()
   }
 
   static let micDenied = "Allow Margin in System Settings → Privacy & Security → Microphone."
 
   func releaseVoice() {
+    if voicePhase == .starting {
+      cancelVoice()
+      return
+    }
     guard voicePhase == .listening, let capture = voice else { return }
     voiceTimer?.invalidate()
     voicePhase = .processing
@@ -128,6 +156,6 @@ extension Controller {
   }
 
   @objc func lostPanelFocus() {
-    if !proof && [.listening, .processing, .heard].contains(voicePhase) { close() }
+    if !proof && [.starting, .listening, .processing, .heard].contains(voicePhase) { close() }
   }
 }
