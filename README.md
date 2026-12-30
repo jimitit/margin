@@ -18,20 +18,30 @@
 
 ## Voice commands on the local branch
 
-Select text and press **⌃⌥R**. Choose English, हिन्दी or ગુજરાતી in the rewrite panel.
-Hold **Space** while saying a command and release it to run. On first use, grant
-microphone access and hold Space again. Press **Esc** to cancel. If you prefer
-typing, press **Tab** to enter a custom instruction. The numbered actions still work.
+Select text, press **⌃⌥R** and click the mic once. Margin stops on a pause.
+You can click again to finish or hold **Space** and release it instead. Use **Esc**
+to cancel or **Tab** to type. Grant microphone access on first use and try again.
+Auto detects English, Hindi and Gujarati locally. For a short or mixed-language
+phrase, pick a language manually if Auto gets it wrong.
 
-Try “make it shorter”, “व्याकरण ठीक करो” or “હિન્દીમાં અનુવાદ કરો”.
-Margin shows the transcript before running the edit. An exact grammar command uses
-the usual immediate replacement for editable text. Other edits follow the existing
-review or copy flow. Free-form instructions go to your configured rewrite provider.
+- **Meaning** — Ask “What does this mean in English?” or “આનો અંગ્રેજીમાં અર્થ શું થાય?”
+  Margin can interpret Gujarati or Hindi written in Latin letters. The explanation
+  appears in a copy-only panel.
+- **Translate your speech** — Open Margin in the menu bar and choose **Speak → English**.
+  Say the phrase itself in Gujarati or Hindi. Margin sends the transcript for translation
+  and shows English text you can copy. You can also use the shortcut without a selection.
+- **Rewrite** — Try “make it shorter”, “व्याकरण ठीक करो” or “હિન્દીમાં અનુવાદ કરો”.
+  Margin shows the transcript before dispatch. Exact grammar commands retain immediate
+  replacement for editable text. Other edits follow the existing review or copy flow.
+
+Margin prefers the Mac’s built-in microphone if available. This leaves earbud playback
+and the system input setting alone. Choose **Microphone → System default** in Margin
+if you want to use a headset mic. If you switch inputs mid-command, cancel and retry.
 
 TinyASR processes microphone audio in memory on this Mac, with a 20-second limit
-per hold. Margin never uploads or saves the recording. Only the selection and
-text instruction for an edit go to the provider. The app bundles three language
-packs and TinyASR’s voice activity detector. See [voice notices](Notices/Voice.txt).
+per hold. Margin never uploads or saves the recording. Your configured provider receives the selected text and instruction for an edit,
+or the spoken text for direct translation. The app bundles three language
+packs, TinyLID for language detection and Silero for speech detection. See [voice notices](Notices/Voice.txt).
 The public v0.2.0 download and footprint below predate this local feature.
 
 ## Why Margin

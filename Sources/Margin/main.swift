@@ -47,9 +47,17 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
   var guideTask: Task<Void, Never>?
   @Published var page = Page.welcome
   @Published var clean = false
-  @Published var voiceLanguage: VoiceLanguage = .en {
+  @Published var voiceLanguage: VoiceLanguage = .auto {
     didSet { remember(voiceLanguage.rawValue, "voiceLanguage") }
   }
+  @Published var preferBuiltIn = true {
+    didSet { remember(preferBuiltIn, "preferBuiltIn") }
+  }
+  @Published var handsFree = false
+  var acceptingVoice: Bool { page == .choose || page == .empty }
+  var speechTranslation = false
+  var languageTask = LanguageTask.edit
+  var resultTitle: String { preset == 4 ? languageTask.title : Edit.names[preset] }
   @Published var voicePhase = VoicePhase.idle
   @Published var voiceMessage = ""
   @Published var transcript = ""
@@ -113,7 +121,8 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
       provider = Provider.restored(
         prefs.string(forKey: "provider"), legacyRouter: prefs.bool(forKey: "router"))
       deepSeekModel = prefs.string(forKey: "deepSeekModel") ?? Provider.defaultDeepSeekModel
-      voiceLanguage = VoiceLanguage(rawValue: prefs.string(forKey: "voiceLanguage") ?? "") ?? .en
+      preferBuiltIn = prefs.object(forKey: "preferBuiltIn") as? Bool ?? true
+      voiceLanguage = VoiceLanguage(rawValue: prefs.string(forKey: "voiceLanguage") ?? "") ?? .auto
       model = prefs.string(forKey: "model") ?? model
       block = prefs.string(forKey: "block") ?? block
       floating = prefs.bool(forKey: "floating")
@@ -132,7 +141,9 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     }
     outside = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) {
       [weak self] _ in
-      guard self?.proof != true, self?.voicePhase != .permission, self?.isOverChip != true else { return }
+      guard self?.proof != true, self?.voicePhase != .permission, self?.isOverChip != true else {
+        return
+      }
       self?.hideChip()
       if self?.presented == true && self?.page != .welcome { self?.close() }
     }
@@ -225,7 +236,8 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     }
   }
   func show(_ next: Page) {
-    if next == .choose || voicePhase != .idle { cancelVoice() }
+    if next == .choose || next == .empty || voicePhase != .idle { cancelVoice() }
+    if next == .choose { speechTranslation = false }
     hideChip()
     typing = false
     clean = (next == .preview || next == .copy) && input.count > 1200
@@ -260,6 +272,7 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
   func close() {
     if page == .welcome { clearGuide() }
     presented = false
+    speechTranslation = false
     cancelVoice()
     serial += 1
     work?.cancel()
@@ -277,7 +290,7 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     guard panel.isVisible else { return false }
     if event.type == .keyUp {
       guard event.keyCode == 49, voicePhase != .idle else { return false }
-      releaseVoice()
+      if !handsFree { releaseVoice() }
       return true
     }
     if event.keyCode == 53 {
@@ -296,12 +309,13 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
       }
       return false
     }
-    if page == .choose && !typing {
+    if acceptingVoice && !typing {
       if event.keyCode == 49, event.modifierFlags.intersection([.control, .option, .shift]).isEmpty
       {
         if !event.isARepeat { beginVoice() }
         return true
       }
+      if page == .empty { return false }
       if event.keyCode == 48 {
         NotificationCenter.default.post(name: .init("MarginWrite"), object: nil)
         return true
@@ -312,13 +326,13 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
       }
     }
     if page == .preview || page == .copy {
-      if event.keyCode == 49 {
+      if event.keyCode == 49 && languageTask == .edit {
         clean.toggle()
         resize()
         return true
       }
       if event.keyCode == 48 {
-        show(.choose)
+        changeRequest()
         return true
       }
       if [36, 76].contains(event.keyCode) {
@@ -488,6 +502,16 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
       self.begin(selection.text)
     }
   }
+  func changeRequest() {
+    if speechTranslation {
+      input = ""
+      instruction = ""
+      show(.empty)
+    } else {
+      show(.choose)
+    }
+  }
+
   func start(_ i: Int) {
     guard voicePhase == .idle, page != .waiting,
       i != 4 || !instruction.trimmingCharacters(in: .whitespaces).isEmpty
@@ -499,6 +523,7 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     copyFailed = false
     preset = i
     let edit = Edit(input, i, instruction)
+    languageTask = edit.task
     serial += 1
     let id = serial
     show(.waiting)
@@ -507,11 +532,15 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         let s = try await edit.run(key: key, model: selectedModel, provider: provider, mock: mock)
         guard id == serial else { return }
         output = s
+        if edit.task == .meaning || speechTranslation {
+          show(.copy)
+          return
+        }
         if s == input && editable {
           show(.unchanged)
           return
         }
-        spans = Span.diff(input, s)
+        spans = edit.task == .edit ? Span.diff(input, s) : []
         switch ResultAction.decide(editable: editable, preset: i) {
         case .replaceNow: apply()
         case .review: show(.preview)

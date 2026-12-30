@@ -11,7 +11,10 @@ extension Controller {
     func pause(_ ms: UInt64 = 100) async { try? await Task.sleep(nanoseconds: ms * 1_000_000) }
     func shot(_ name: String) async {
       await pause()
-      guard let v = panel.contentView else { print("No panel for", name); return }
+      guard let v = panel.contentView else {
+        print("No panel for", name)
+        return
+      }
       fputs("capture \(name) \(v.bounds)\n", stderr)
       v.layoutSubtreeIfNeeded()
       let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
@@ -59,12 +62,12 @@ extension Controller {
       let selection = input
       let savedFocus = focus
       await shot("chooser")
-      for language in VoiceLanguage.allCases {
+      for language in VoiceLanguage.supported {
         if page != .choose || !presented {
           focus = savedFocus
           begin(selection)
         }
-        voiceLanguage = language
+        voiceLanguage = args.contains("--auto") ? .auto : language
         await pause()
         press(49, " ")
         guard voicePhase == .listening, let capture = voice else {
@@ -92,7 +95,7 @@ extension Controller {
         }
         let released = ProcessInfo.processInfo.systemUptime
         press(49, " ", type: .keyUp)
-        for _ in 0..<1000 where voicePhase == .processing { await pause(5) }
+        for _ in 0..<5000 where voicePhase == .processing { await pause(5) }
         let latency = ProcessInfo.processInfo.systemUptime - released
         print(code, "release to transcript", latency, transcript, voiceMessage)
         fflush(stdout)
@@ -116,6 +119,47 @@ extension Controller {
       press(49, " ")
       press(53)
       print("Esc cancelled", !presented && voice == nil && voicePhase == .idle)
+      if !hostMode && args.contains("--auto") {
+        settings()
+        await shot("speech-settings")
+        speakEnglish()
+        await shot("speech-click")
+        guard let capture = voice, handsFree, page == .empty else {
+          quit()
+          return
+        }
+        do {
+          let file = try AVAudioFile(forReading: fixtures.appendingPathComponent("gu.wav"))
+          let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 1024)!
+          while file.framePosition < file.length {
+            try file.read(into: buffer)
+            capture.enqueue(buffer)
+          }
+          buffer.frameLength = buffer.frameCapacity
+          buffer.floatChannelData![0].initialize(repeating: 0, count: 1024)
+          for _ in 0..<48 { capture.enqueue(buffer) }
+        } catch {
+          print("Speech fixture error")
+          quit()
+          return
+        }
+        for _ in 0..<400 where voicePhase == .listening || voicePhase == .processing {
+          await pause(50)
+        }
+        await work?.value
+        await work?.value
+        print(
+          "Auto-stop English translation",
+          page == .copy && speechTranslation && languageTask == .translation && input == transcript
+            && input.contains("અનુવાદ"))
+        close()
+        begin("Khanjvalvu")
+        instruction = "What do you mean by these in English?"
+        start(4)
+        await work?.value
+        print("Meaning routed to copy only", page == .copy && languageTask == .meaning)
+        close()
+      }
       fflush(stdout)
       quit()
       return

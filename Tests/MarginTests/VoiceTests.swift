@@ -57,11 +57,20 @@ private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
 }
 
 @Test func voiceFixturesThroughCaptureAndTinyASR() async throws {
+  try await verifySpeech(auto: false)
+}
+
+@Test func automaticSpeechLanguage() async throws {
+  try await verifySpeech(auto: true)
+}
+
+private func verifySpeech(auto: Bool) async throws {
   for (language, expected, index) in [
     (VoiceLanguage.en, "make it shorter", 3), (.hi, "व्याकरण ठीक करो", 0),
     (.gu, "હિન્દીમાં અનુવાદ કરો", 4),
   ] {
-    let capture = VoiceCapture(language, models: root.appendingPathComponent("Models"))
+    let capture = VoiceCapture(
+      auto ? .auto : language, models: root.appendingPathComponent("Models"))
     let file = try AVAudioFile(
       forReading: root.appendingPathComponent(
         ".build/voice-fixtures/\(language.rawValue).wav"))
@@ -110,10 +119,43 @@ private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
       try stream.accept(buffer)
       do {
         _ = try stream.finish()
-        Issue.record("Noise produced a command in \\(language) at \\(db) dBFS")
+        Issue.record("Noise produced a command in \(language) at \(db) dBFS")
       } catch VoiceError.silence {
         print("noise probe", language.rawValue, db, "dBFS 3s -> silence")
       }
     }
   }
+}
+
+@Test func meaningPromptDoesNotAskForAnEdit() throws {
+  for request in [
+    "What do you mean by these in English?", "What does this mean?",
+    "આનો અંગ્રેજીમાં અર્થ શું થાય?", "इसका क्या मतलब है?",
+  ] {
+    let edit = Edit("Khanjvalvu", 4, request)
+    #expect(edit.task == .meaning)
+    #expect(edit.system.contains("phonetically"))
+    #expect(!edit.system.contains("only edited text"))
+    #expect(throws: Problem.noAnswer) { try edit.restore("Khanjvalvu.") }
+    #expect(try edit.restore("To scratch.") == "To scratch.")
+  }
+  #expect(Edit("Text", 4, "Shorten without changing the meaning").task == .edit)
+  #expect(Edit("Text", 4, "આને અંગ્રેજીમાં અનુવાદ કરો").task == .translation)
+}
+
+@Test func clickEndsOnlyAfterSpeechAndPause() throws {
+  let file = try AVAudioFile(
+    forReading: root.appendingPathComponent(".build/voice-fixtures/gu.wav"))
+  let stream = try SpeechStream(.auto, models: root.appendingPathComponent("Models"))
+  let buffer = try #require(
+    AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 48000))
+  try file.read(into: buffer)
+  try stream.accept(buffer)
+  #expect(try !stream.pausedAfterSpeech())
+  buffer.frameLength = buffer.frameCapacity
+  buffer.floatChannelData![0].initialize(repeating: 0, count: 48000)
+  try stream.accept(buffer)
+  #expect(try stream.pausedAfterSpeech())
+  let command = try stream.finish()
+  #expect(command.transcript.contains("અનુવાદ"))
 }

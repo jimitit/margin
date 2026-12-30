@@ -2,16 +2,19 @@ import AVFoundation
 import CTinyASR
 
 enum VoiceLanguage: String, CaseIterable {
-  case en, hi, gu
+  case auto, en, hi, gu
+  static let supported: [VoiceLanguage] = [.en, .hi, .gu]
   var name: String {
     switch self {
+    case .auto: return "Auto"
     case .en: return "English"
     case .hi: return "हिन्दी"
     case .gu: return "ગુજરાતી"
     }
   }
-  var pack: String {
+  var pack: String? {
     switch self {
+    case .auto: return nil
     case .en: return "en-ru-uk.tzf"
     case .hi: return "hi-mr-ur.tzf"
     case .gu: return "gu-bn-pa-si-or-as.tzf"
@@ -53,8 +56,8 @@ struct VoiceCommand {
 
 enum VoiceError: String, Error {
   case model = "Couldn’t load voice commands. Reinstall Margin or use the menu."
-  case audio = "Check your microphone input and try again."
-  case silence = "No speech detected. Hold Space and try again."
+  case audio = "Check the microphone in Margin settings and try again."
+  case silence = "No speech detected. Check your mic and try again."
 }
 
 // Use Silero explicitly before accepting a transcript. The recognizer can emit
@@ -76,9 +79,29 @@ final class SpeechDetector {
       tinylid_free(handle)
       throw VoiceError.model
     }
+    tinylid_set_threads(handle, 4)
     self.handle = handle
   }
   deinit { tinylid_free(handle) }
+
+  // Restrict identification to the three bundled packs. Short Hindi and
+  // Gujarati commands can be close, so keep a plausible alternate for presets.
+  func languages(for speech: [Float]) throws -> [VoiceLanguage] {
+    var probs = [Float](repeating: 0, count: Int(tinylid_num_languages(handle)))
+    guard tinylid_predict_parallel(handle, speech, speech.count, 16000, 0, &probs) == 0 else {
+      throw VoiceError.model
+    }
+    var scores: [(language: VoiceLanguage, score: Float)] = []
+    for i in probs.indices {
+      guard let name = tinylid_language(handle, UInt32(i)),
+        let language = VoiceLanguage(rawValue: String(cString: name)), language != .auto
+      else { continue }
+      scores.append((language, probs[i]))
+    }
+    scores.sort { $0.score > $1.score }
+    guard let first = scores.first, first.score > 0 else { throw VoiceError.silence }
+    return scores.prefix(2).filter { $0.score >= first.score * 0.5 }.map(\.language)
+  }
 
   func speech(in audio: [Float]) throws -> [Float] {
     guard !audio.isEmpty else { throw VoiceError.silence }
@@ -91,19 +114,14 @@ final class SpeechDetector {
   }
 }
 
-// One serial worker owns both native handles and the stateful sample rate converter.
-final class SpeechStream {
+private final class SpeechDecoder {
   private let model: OpaquePointer
   private let session: OpaquePointer
-  private let format = AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1)!
-  private var converter: AVAudioConverter?
-  private let detector: SpeechDetector
-  private var audio: [Float] = []
   private var words: [String] = []
 
   init(_ language: VoiceLanguage, models: URL) throws {
-    self.detector = try SpeechDetector(models: models)
-    let path = models.appendingPathComponent(language.pack).path
+    guard let pack = language.pack else { throw VoiceError.model }
+    let path = models.appendingPathComponent(pack).path
     let detector = models.appendingPathComponent("silero_vad.onnx").path
     guard let model = tinyasr_load_file(path, detector, nil, 0) else { throw VoiceError.model }
     tinyasr_set_threads(model, 4)
@@ -134,6 +152,45 @@ final class SpeechStream {
     }
   }
 
+  func push(_ samples: UnsafePointer<Float>, _ count: Int) throws {
+    try consume(tinyasr_session_push(session, samples, count))
+  }
+
+  func finish() throws -> VoiceCommand? {
+    try consume(tinyasr_session_finish(session))
+    return VoiceCommand(words.joined(separator: " "))
+  }
+}
+
+// A single worker owns resampling, speech detection and recognition.
+final class SpeechStream {
+  private let models: URL
+  private var decoder: SpeechDecoder?
+  private let detector: SpeechDetector
+  private let format = AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1)!
+  private var converter: AVAudioConverter?
+  private var audio: [Float] = []
+  private var nextDetection = 32000
+  private var nextPauseCheck = 8000
+  private var heardSpeech = false
+
+  init(_ language: VoiceLanguage, models: URL) throws {
+    self.models = models
+    detector = try SpeechDetector(models: models)
+    if language != .auto { decoder = try SpeechDecoder(language, models: models) }
+  }
+
+  // Check a rolling window only in click mode. A pause ends this single utterance.
+  func pausedAfterSpeech() throws -> Bool {
+    guard audio.count >= nextPauseCheck else { return false }
+    nextPauseCheck = audio.count + 4000
+    do {
+      _ = try detector.speech(in: Array(audio.suffix(24000)))
+      heardSpeech = true
+      return false
+    } catch VoiceError.silence { return heardSpeech }
+  }
+
   func accept(_ buffer: AVAudioPCMBuffer) throws {
     if converter == nil { converter = AVAudioConverter(from: buffer.format, to: format) }
     guard let converter, converter.inputFormat == buffer.format else { throw VoiceError.audio }
@@ -159,7 +216,18 @@ final class SpeechStream {
       if pcm.frameLength > 0 {
         audio.append(
           contentsOf: UnsafeBufferPointer(start: samples[0], count: Int(pcm.frameLength)))
-        try consume(tinyasr_session_push(session, samples[0], Int(pcm.frameLength)))
+        if let decoder {
+          try decoder.push(samples[0], Int(pcm.frameLength))
+        } else if audio.count >= nextDetection {
+          nextDetection = audio.count + 16000
+          if let speech = try? detector.speech(in: audio), speech.count >= 24000,
+            let language = try detector.languages(for: speech).first
+          {
+            let stream = try SpeechDecoder(language, models: models)
+            try stream.push(audio, audio.count)
+            decoder = stream
+          }
+        }
       }
       if status != .haveData || pcm.frameLength == 0 { return }
     }
@@ -167,10 +235,22 @@ final class SpeechStream {
 
   func finish() throws -> VoiceCommand {
     if let converter { try convert(nil, with: converter) }
-    _ = try detector.speech(in: audio)
-    try consume(tinyasr_session_finish(session))
-    guard let command = VoiceCommand(words.joined(separator: " ")) else { throw VoiceError.silence }
-    return command
+    let speech = try detector.speech(in: audio)
+    if let decoder {
+      guard let result = try decoder.finish() else { throw VoiceError.silence }
+      return result
+    }
+    let ranked = try detector.languages(for: speech)
+    var first: VoiceCommand?
+    for language in ranked {
+      let stream = try SpeechDecoder(language, models: models)
+      try stream.push(audio, audio.count)
+      guard let command = try stream.finish() else { continue }
+      if command.index != 4 { return command }
+      if first == nil { first = command }
+    }
+    guard let first else { throw VoiceError.silence }
+    return first
   }
 }
 
@@ -180,8 +260,10 @@ final class VoiceCapture {
   // Accessed only on queue. Weak queue captures drop pending audio on cancellation.
   private var stream: SpeechStream?
   private var failure: VoiceError?
+  private var onPause: ((VoiceCapture) -> Void)?
 
-  init(_ language: VoiceLanguage, models: URL) {
+  init(_ language: VoiceLanguage, models: URL, onPause: ((VoiceCapture) -> Void)? = nil) {
+    self.onPause = onPause
     Self.queue.async { [weak self] in
       do {
         let stream = try SpeechStream(language, models: models)
@@ -190,9 +272,10 @@ final class VoiceCapture {
     }
   }
 
-  func record() throws {
+  func record(preferBuiltIn: Bool) throws {
     let engine = AVAudioEngine()
     let input = engine.inputNode
+    try Microphone.configure(input, preferBuiltIn: preferBuiltIn)
     let format = input.outputFormat(forBus: 0)
     guard format.sampleRate > 0, format.channelCount > 0 else { throw VoiceError.audio }
     input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
@@ -223,7 +306,13 @@ final class VoiceCapture {
     }
     Self.queue.async { [weak self] in
       guard let self, failure == nil else { return }
-      do { try stream?.accept(copy) } catch { failure = error as? VoiceError ?? .audio }
+      do {
+        try stream?.accept(copy)
+        if let onPause, try stream?.pausedAfterSpeech() == true {
+          self.onPause = nil
+          DispatchQueue.main.async { onPause(self) }
+        }
+      } catch { failure = error as? VoiceError ?? .audio }
     }
   }
   func finish(_ completion: @escaping (Result<VoiceCommand, VoiceError>) -> Void) {

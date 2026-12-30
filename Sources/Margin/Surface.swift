@@ -29,7 +29,7 @@ struct Surface: View {
   var title: String {
     switch m.page {
     case .choose: return "Rewrite"
-    case .preview, .waiting: return Edit.names[m.preset]
+    case .preview, .waiting: return m.resultTitle
     case .welcome: return "Welcome to Margin"
     case .key: return "Connect " + m.provider.rawValue
     case .settings: return "Margin"
@@ -37,10 +37,10 @@ struct Surface: View {
     case .failure:
       return m.problem == .offline
         ? "Offline" : m.problem == .key ? "Key rejected" : "Original unchanged"
-    case .copy: return Edit.names[m.preset]
+    case .copy: return m.resultTitle
     case .copied: return "Copied"
     case .unchanged: return "No changes needed"
-    case .empty: return "No selection found"
+    case .empty: return "Speak → English"
     }
   }
   var body: some View {
@@ -53,7 +53,7 @@ struct Surface: View {
         if m.page == .choose {
           Text("\(m.input.count) characters").foregroundStyle(.secondary).font(.caption)
         }
-        if m.page == .preview || m.page == .copy {
+        if (m.page == .preview || m.page == .copy) && m.languageTask == .edit {
           let delta = m.output.count - m.input.count
           if delta != 0 {
             Text(String(format: "%+d", delta) + (abs(delta) == 1 ? " char" : " chars")).font(
@@ -74,7 +74,7 @@ struct Surface: View {
         .buttonStyle(.plain).help("Close (Esc)").accessibilityLabel("Close")
       }
       if m.page != .copied { Divider() }
-      if m.page != .choose && !m.transcript.isEmpty {
+      if !m.acceptingVoice && !m.transcript.isEmpty {
         Label(m.transcript, systemImage: "waveform").foregroundStyle(green).lineLimit(3)
       }
       contents
@@ -91,20 +91,36 @@ struct Surface: View {
   }
   @ViewBuilder var voiceRow: some View {
     HStack(spacing: 8) {
-      Image(systemName: m.voicePhase == .listening ? "waveform" : "mic.fill")
-        .foregroundStyle(green).accessibilityHidden(true)
       switch m.voicePhase {
-      case .idle: Text("Hold Space to speak")
+      case .idle:
+        Button {
+          writing = false
+          m.beginVoice(click: true)
+        } label: {
+          Label("Click or hold Space", systemImage: "mic.fill")
+            .fontWeight(.medium).foregroundStyle(green)
+            .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain).help("Click once to finish on a pause, or hold Space to talk.")
       case .permission: Text("Waiting for microphone access…")
-      case .listening: Text("Listening… Release to run")
-      case .processing: Text("Transcribing on this Mac…")
-      case .heard: Text(m.transcript).lineLimit(4).fixedSize(horizontal: false, vertical: true)
+      case .listening:
+        Button(action: m.releaseVoice) {
+          Label(
+            m.handsFree ? "Listening… Click to finish" : "Listening… Release to run",
+            systemImage: "stop.circle.fill"
+          ).foregroundStyle(green)
+        }.buttonStyle(.plain)
+      case .processing: Label("Transcribing on this Mac…", systemImage: "waveform")
+      case .heard:
+        Label(m.transcript, systemImage: "waveform").lineLimit(4)
+          .fixedSize(horizontal: false, vertical: true)
       }
       Spacer(minLength: 0)
       if m.voicePhase == .idle {
         Picker("Voice language", selection: $m.voiceLanguage) {
           ForEach(VoiceLanguage.allCases, id: \.self) { Text($0.name).tag($0) }
-        }.labelsHidden().frame(width: 103).accessibilityLabel("Voice language")
+        }.labelsHidden().frame(width: 103).accessibilityLabel("Voice language").help(
+          "Auto detects English, Hindi and Gujarati.")
       } else {
         Text("Esc").font(.caption).foregroundStyle(.secondary)
       }
@@ -148,40 +164,49 @@ struct Surface: View {
     case .copied:
       EmptyView()
     case .preview, .copy:
-      if m.page == .copy {
+      if m.page == .copy && (m.languageTask == .edit || m.copyFailed) {
         Label(
           m.copyFailed ? "Couldn’t copy. Try again." : "Copy the result to use it elsewhere.",
           systemImage: "doc.on.doc"
         )
         .font(.callout).foregroundStyle(.secondary)
       }
-      if m.input.count > 1200 {
+      if m.languageTask == .edit && m.input.count > 1200 {
         Text(clean ? "Edited text   ·   Space to compare" : "Changes   ·   Space to read")
           .font(.caption).foregroundStyle(green)
       }
       ScrollView {
-        (clean ? [Span(text: m.output, kind: 0)] : m.spans).reduce(Text("")) { text, span in
-          let space = span.kind != 0 && span.text.hasSuffix(" ")
-          let t = Text(verbatim: space ? String(span.text.dropLast()) : span.text)
-          if span.kind < 0 {
-            return text + t.foregroundColor(.secondary).strikethrough() + Text(" ")
-          }
-          if span.kind > 0 {
-            return text + t.foregroundColor(green).underline() + Text(space ? " " : "")
-          }
-          return text + t
-        }.font(.system(size: 15)).lineSpacing(5).frame(maxWidth: .infinity, alignment: .leading)
-          .accessibilityLabel(m.output)
+        if m.languageTask != .edit {
+          Text(verbatim: m.output).textSelection(.enabled).font(.system(size: 16))
+            .lineSpacing(4).frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+          (clean ? [Span(text: m.output, kind: 0)] : m.spans).reduce(Text("")) { text, span in
+            let space = span.kind != 0 && span.text.hasSuffix(" ")
+            let t = Text(verbatim: space ? String(span.text.dropLast()) : span.text)
+            if span.kind < 0 {
+              return text + t.foregroundColor(.secondary).strikethrough() + Text(" ")
+            }
+            if span.kind > 0 {
+              return text + t.foregroundColor(green).underline() + Text(space ? " " : "")
+            }
+            return text + t
+          }.font(.system(size: 15)).lineSpacing(5).frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityLabel(m.output)
+        }
       }.frame(maxHeight: 211).fixedSize(horizontal: false, vertical: true)
       Divider()
       HStack {
-        Button("Tab   Change") { m.show(.choose) }.buttonStyle(.plain)
+        Button(m.speechTranslation ? "Speak again" : "Tab   Change") { m.changeRequest() }
+          .buttonStyle(.plain)
         Spacer()
-        Button(action: m.toggleReading) {
-          Image(systemName: clean ? "eye.slash" : "eye").frame(width: 28, height: 26).contentShape(
-            Rectangle())
-        }.buttonStyle(.plain).help(clean ? "Show changes (Space)" : "Read clean text (Space)")
-          .accessibilityLabel(clean ? "Show changes" : "Read clean text")
+        if m.languageTask == .edit {
+          Button(action: m.toggleReading) {
+            Image(systemName: clean ? "eye.slash" : "eye").frame(width: 28, height: 26)
+              .contentShape(
+                Rectangle())
+          }.buttonStyle(.plain).help(clean ? "Show changes (Space)" : "Read clean text (Space)")
+            .accessibilityLabel(clean ? "Show changes" : "Read clean text")
+        }
         if m.page == .preview {
           Button("Copy  ⌘C", action: m.copyResult).controlSize(.large).accessibilityLabel(
             "Copy result")
@@ -219,6 +244,13 @@ struct Surface: View {
           }
         }
         GridRow {
+          Text("Microphone")
+          Picker("Microphone", selection: $m.preferBuiltIn) {
+            Text("Built-in if available").tag(true)
+            Text("System default").tag(false)
+          }.labelsHidden()
+        }
+        GridRow {
           Text("Shortcut")
           Picker("Shortcut", selection: $m.shortcut) {
             ForEach(Shortcut.choices.indices, id: \.self) { Text(Shortcut.choices[$0]).tag($0) }
@@ -248,7 +280,8 @@ struct Surface: View {
       if !m.trusted { Button("How to enable Accessibility…") { m.show(.denied) } }
       Divider()
       HStack {
-        Button("Quit Margin", action: m.quit)
+        Button("Quit", action: m.quit)
+        Button("Speak → English", action: m.speakEnglish)
         Spacer()
         primary("Edit clipboard", m.clipboard)
       }
@@ -263,24 +296,35 @@ struct Surface: View {
         Spacer()
         primary("Open Accessibility", m.access)
       }
-    case .failure, .empty, .unchanged:
+    case .empty:
+      voiceRow
       Text(
-        m.page == .failure
-          ? m.problem.rawValue
-          : m.page == .empty
-            ? "Highlight a passage in the editor, or choose Edit clipboard."
-            : "The original text is intact.")
+        "Speak a phrase to translate it into English. To rewrite selected text, highlight it first."
+      )
+      .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       HStack {
         Button("Settings", action: m.settings)
         Spacer()
-        if m.page == .empty {
-          primary("Edit clipboard", m.clipboard)
-        } else if m.page == .unchanged {
+        primary("Edit clipboard", m.clipboard)
+      }.disabled(m.voicePhase != .idle)
+    case .failure, .unchanged:
+      Text(
+        m.page == .failure
+          ? m.problem.rawValue
+          : "The original text is intact.")
+      HStack {
+        Button("Settings", action: m.settings)
+        Spacer()
+        if m.page == .unchanged {
           primary("Done", m.close)
         } else if m.problem == .key {
           primary("Update key", m.setup)
         } else if !m.input.isEmpty && m.problem != .large {
-          primary("Try again") { m.start(m.preset) }
+          if m.problem == .noAnswer {
+            primary("Change instruction", m.changeRequest)
+          } else {
+            primary("Try again") { m.start(m.preset) }
+          }
         } else {
           primary("Close", m.close)
         }

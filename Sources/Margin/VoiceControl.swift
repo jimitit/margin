@@ -11,14 +11,29 @@ extension Controller {
     voiceTimer = nil
     voice?.stop()
     voice = nil
+    handsFree = false
     voicePhase = .idle
     voiceMessage = message
     transcript = ""
     if presented { resize() }
   }
 
-  func beginVoice() {
-    guard voicePhase == .idle, page == .choose, !typing, presented else { return }
+  func speakEnglish() {
+    guard voicePhase == .idle else { return }
+    input = ""
+    instruction = ""
+    focus = nil
+    show(.empty)
+    beginVoice(click: true)
+  }
+
+  func beginVoice(click: Bool = false) {
+    guard voicePhase == .idle, acceptingVoice, click || !typing, presented else { return }
+    guard key != nil else {
+      setup()
+      return
+    }
+    handsFree = click
     voiceMessage = ""
     if !proof {
       switch AVCaptureDevice.authorizationStatus(for: .audio) {
@@ -27,10 +42,11 @@ extension Controller {
         let id = serial
         AVCaptureDevice.requestAccess(for: .audio) { granted in
           DispatchQueue.main.async { [weak self] in
-            guard let self, id == self.serial, self.page == .choose,
+            guard let self, id == self.serial, self.acceptingVoice,
               self.voicePhase == .permission
             else { return }
-            self.cancelVoice(granted ? "Microphone ready. Hold Space again." : Self.micDenied)
+            self.cancelVoice(
+              granted ? "Microphone ready. Tap the mic or hold Space." : Self.micDenied)
             self.panel.makeKeyAndOrderFront(nil)
           }
         }
@@ -45,13 +61,17 @@ extension Controller {
       cancelVoice(VoiceError.model.rawValue)
       return
     }
-    let capture = VoiceCapture(voiceLanguage, models: models)
+    let onPause: (VoiceCapture) -> Void = { [weak self] capture in
+      guard let self, self.voice === capture, self.handsFree else { return }
+      self.releaseVoice()
+    }
+    let capture = VoiceCapture(voiceLanguage, models: models, onPause: click ? onPause : nil)
     voice = capture
     do {
-      if !proof { try capture.record() }
+      if !proof { try capture.record(preferBuiltIn: preferBuiltIn) }
       voicePhase = .listening
       voiceTimer = Timer.scheduledTimer(withTimeInterval: 20, repeats: false) { [weak self] _ in
-        self?.cancelVoice("Try a shorter command. Hold Space for up to 20 seconds.")
+        self?.cancelVoice("Try a shorter command. The limit is 20 seconds.")
       }
     } catch { cancelVoice(VoiceError.audio.rawValue) }
     resize()
@@ -65,7 +85,7 @@ extension Controller {
     voicePhase = .processing
     capture.finish { [weak self, weak capture] result in
       guard let self, let capture, self.voice === capture, self.voicePhase == .processing,
-        self.presented, self.page == .choose
+        self.presented, self.acceptingVoice
       else { return }
       switch result {
       case .failure(let error): self.cancelVoice(error.rawValue)
@@ -83,11 +103,19 @@ extension Controller {
     work = Task { @MainActor [weak self] in
       do { try await Task.sleep(nanoseconds: 650_000_000) } catch { return }
       guard let self, self.serial == id, self.voicePhase == .heard, self.presented,
-        self.page == .choose
+        self.acceptingVoice
       else { return }
       self.voicePhase = .idle
-      self.instruction = command.index == 4 ? command.transcript : ""
-      self.start(command.index)
+      if self.page == .empty {
+        self.speechTranslation = true
+        self.focus = nil
+        self.input = command.transcript
+        self.instruction = "Translate the spoken text into natural English."
+        self.start(4)
+      } else {
+        self.instruction = command.index == 4 ? command.transcript : ""
+        self.start(command.index)
+      }
     }
   }
 
