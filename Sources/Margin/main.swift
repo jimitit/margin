@@ -48,11 +48,19 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
   @Published var page = Page.welcome
   @Published var clean = false
   @Published var voiceLanguage: VoiceLanguage = .auto {
-    didSet { remember(voiceLanguage.rawValue, "voiceLanguage") }
+    didSet {
+      detectedPack = nil
+      voiceMessage = ""
+      remember(voiceLanguage.rawValue, "voiceLanguage")
+    }
   }
   @Published var preferBuiltIn = true {
     didSet { remember(preferBuiltIn, "preferBuiltIn") }
   }
+  var store = ModelStore()
+  @Published var packs = PackPlan()
+  var packTask: Task<Void, Never>?
+  var detectedPack: VoiceLanguage?
   @Published var handsFree = false
   var acceptingVoice: Bool { page == .choose || page == .empty }
   var speechTranslation = false
@@ -145,7 +153,7 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         return
       }
       self?.hideChip()
-      if self?.presented == true && self?.page != .welcome { self?.close() }
+      if self?.presented == true && self?.page != .welcome && self?.page != .packs { self?.close() }
     }
     anchor = NSEvent.mouseLocation
     if mock && args.contains("--idle-check") {
@@ -158,6 +166,14 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
       verify()
       return
     }
+    if !mock && !prefs.bool(forKey: "voiceSetupShown") {
+      startPackSetup()
+      remember(true, "voiceSetupShown")
+      return
+    }
+    finishStartup()
+  }
+  func finishStartup() {
     if Onboarding.shouldOpen(
       completed: !mock && prefs.bool(forKey: "onboardingComplete"),
       hasKey: key != nil
@@ -236,13 +252,18 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     }
   }
   func show(_ next: Page) {
+    if next != page {
+      stopDownloads()
+      detectedPack = nil
+    }
+    if next == .settings { packs = PackPlan(store) }
     if next == .choose || next == .empty || voicePhase != .idle { cancelVoice() }
     if next == .choose { speechTranslation = false }
     hideChip()
     typing = false
     clean = (next == .preview || next == .copy) && input.count > 1200
     if page == .welcome && next != .welcome { clearGuide() }
-    panel.isMovableByWindowBackground = next == .welcome
+    panel.isMovableByWindowBackground = next == .welcome || next == .packs
     page = next
     let v = NSHostingView(rootView: Surface(m: self))
     v.sizingOptions = [.intrinsicContentSize]
@@ -270,6 +291,8 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     guide = Onboarding()
   }
   func close() {
+    stopDownloads()
+    detectedPack = nil
     if page == .welcome { clearGuide() }
     presented = false
     speechTranslation = false
@@ -398,7 +421,7 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
   }
   func trigger() {
     guard !transferring, clipboardSnapshot == nil else { return }
-    if panel.isVisible && page != .welcome {
+    if panel.isVisible && page != .welcome && page != .packs {
       panel.makeKeyAndOrderFront(nil)
       return
     }
@@ -479,7 +502,8 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
   @objc func rewrite(
     _ b: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>
   ) {
-    guard !transferring, clipboardSnapshot == nil, !panel.isVisible || page == .welcome,
+    guard !transferring, clipboardSnapshot == nil,
+      !panel.isVisible || page == .welcome || page == .packs,
       let selection = Selection(b.string(forType: .string), range: nil)
     else { return }
     let host = proof ? NSRunningApplication.current : NSWorkspace.shared.frontmostApplication

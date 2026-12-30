@@ -33,6 +33,15 @@ extension Controller {
       setup()
       return
     }
+    guard packTask == nil else { return }
+    let requested = (detectedPack ?? voiceLanguage).asset
+    let required = VoiceAsset.shared + (requested.map { [$0] } ?? [])
+    if required.contains(where: { !store.contains($0) }) {
+      voiceMessage = ""
+      download(required)
+      return
+    }
+    detectedPack = nil
     handsFree = click
     voiceMessage = ""
     if !proof {
@@ -57,10 +66,7 @@ extension Controller {
         return
       }
     }
-    guard let models = Bundle.main.resourceURL?.appendingPathComponent("Models") else {
-      cancelVoice(VoiceError.model.rawValue)
-      return
-    }
+    let models = store.folder
     let onPause: (VoiceCapture) -> Void = { [weak self] capture in
       guard let self, self.voice === capture, self.handsFree else { return }
       self.releaseVoice()
@@ -88,7 +94,9 @@ extension Controller {
         self.presented, self.acceptingVoice
       else { return }
       switch result {
-      case .failure(let error): self.cancelVoice(error.rawValue)
+      case .failure(let error):
+        if case .needsPack(let language) = error { self.detectedPack = language }
+        self.cancelVoice(error.rawValue)
       case .success(let command): self.heard(command)
       }
     }

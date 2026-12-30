@@ -12,12 +12,12 @@ enum VoiceLanguage: String, CaseIterable {
     case .gu: return "ગુજરાતી"
     }
   }
-  var pack: String? {
+  var asset: VoiceAsset? {
     switch self {
     case .auto: return nil
-    case .en: return "en-ru-uk.tzf"
-    case .hi: return "hi-mr-ur.tzf"
-    case .gu: return "gu-bn-pa-si-or-as.tzf"
+    case .en: return .en
+    case .hi: return .hi
+    case .gu: return .gu
     }
   }
 }
@@ -54,10 +54,26 @@ struct VoiceCommand {
   }
 }
 
-enum VoiceError: String, Error {
-  case model = "Couldn’t load voice commands. Reinstall Margin or use the menu."
-  case audio = "Check the microphone in Margin settings and try again."
-  case silence = "No speech detected. Check your mic and try again."
+enum VoiceError: Error, Equatable {
+  case model, audio, silence, checksum
+  case needsPack(VoiceLanguage)
+  var rawValue: String {
+    switch self {
+    case .model: return "Couldn’t load voice files. Check Language packs in Settings."
+    case .audio: return "Check the microphone in Margin settings and try again."
+    case .silence: return "No speech detected. Check your mic and try again."
+    case .checksum: return PackError.checksum.rawValue
+    case .needsPack(let language): return "Click or hold Space to download " + language.name + "."
+    }
+  }
+}
+
+private func verified(_ asset: VoiceAsset, in folder: URL, missing: VoiceError = .model) throws
+  -> Data
+{
+  do { return try asset.read(in: folder) } catch PackError.checksum {
+    throw VoiceError.checksum
+  } catch { throw missing }
 }
 
 // Use Silero explicitly before accepting a transcript. The recognizer can emit
@@ -66,8 +82,9 @@ final class SpeechDetector {
   private let handle: OpaquePointer
 
   init(models: URL) throws {
-    guard let data = try? Data(contentsOf: models.appendingPathComponent("tinylid.bin")),
-      let vad = try? Data(contentsOf: models.appendingPathComponent("silero_vad.onnx")),
+    let data = try verified(.lid, in: models)
+    let vad = try verified(.vad, in: models)
+    guard
       let handle = data.withUnsafeBytes({
         tinylid_load($0.bindMemory(to: UInt8.self).baseAddress, $0.count)
       })
@@ -84,7 +101,7 @@ final class SpeechDetector {
   }
   deinit { tinylid_free(handle) }
 
-  // Restrict identification to the three bundled packs. Short Hindi and
+  // Restrict identification to the three supported packs. Short Hindi and
   // Gujarati commands can be close, so keep a plausible alternate for presets.
   func languages(for speech: [Float]) throws -> [VoiceLanguage] {
     var probs = [Float](repeating: 0, count: Int(tinylid_num_languages(handle)))
@@ -120,10 +137,17 @@ private final class SpeechDecoder {
   private var words: [String] = []
 
   init(_ language: VoiceLanguage, models: URL) throws {
-    guard let pack = language.pack else { throw VoiceError.model }
-    let path = models.appendingPathComponent(pack).path
-    let detector = models.appendingPathComponent("silero_vad.onnx").path
-    guard let model = tinyasr_load_file(path, detector, nil, 0) else { throw VoiceError.model }
+    guard let asset = language.asset else { throw VoiceError.model }
+    let pack = try verified(asset, in: models, missing: .needsPack(language))
+    let vad = try verified(.vad, in: models)
+    let loaded = pack.withUnsafeBytes { bytes in
+      vad.withUnsafeBytes { detector in
+        tinyasr_load(
+          bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count,
+          detector.bindMemory(to: UInt8.self).baseAddress, detector.count, nil, 0)
+      }
+    }
+    guard let model = loaded else { throw VoiceError.model }
     tinyasr_set_threads(model, 4)
     guard let session = tinyasr_session_new(model, language.rawValue, nil, 4, 0, nil, 0) else {
       tinyasr_free(model)
@@ -243,6 +267,11 @@ final class SpeechStream {
     let ranked = try detector.languages(for: speech)
     var first: VoiceCommand?
     for language in ranked {
+      if first != nil, let asset = language.asset,
+        !FileManager.default.fileExists(atPath: models.appendingPathComponent(asset.rawValue).path)
+      {
+        continue
+      }
       let stream = try SpeechDecoder(language, models: models)
       try stream.push(audio, audio.count)
       guard let command = try stream.finish() else { continue }
@@ -268,7 +297,7 @@ final class VoiceCapture {
       do {
         let stream = try SpeechStream(language, models: models)
         self?.stream = stream
-      } catch { self?.failure = .model }
+      } catch { self?.failure = error as? VoiceError ?? .model }
     }
   }
 

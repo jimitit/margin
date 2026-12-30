@@ -12,7 +12,8 @@ Models were trained primarily on YODAS v3 (ESPnet, CC BY 3.0).
 https://huggingface.co/datasets/espnet/yodas3
 https://creativecommons.org/licenses/by/3.0/
 
-TinyASR uses silero_vad.onnx from the same model snapshot for voice activity detection.
+TinyASR uses silero_vad.onnx for voice activity detection.
+https://github.com/snakers4/silero-vad/blob/57053ec6ef95ab4704d380e3ff5b98c2f093586c/src/silero_vad/data/silero_vad.onnx
 Copyright 2020-present Silero Team, MIT. See Silero-MIT.txt.
 https://github.com/snakers4/silero-vad
 

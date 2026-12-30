@@ -15,3 +15,8 @@ dist/
 *.dmg
 *.app/
 xcuserdata/
+
+/Models/
+*.tzf
+/tinylid.bin
+/silero_vad.onnx

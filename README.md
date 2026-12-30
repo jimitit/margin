@@ -18,6 +18,19 @@
 
 ## Voice commands on the local branch
 
+On first launch Margin starts downloading English, Hindi and Gujarati, plus
+TinyLID and Silero for language and speech detection (about 110 MB total).
+Untick languages you don't need or choose **Skip**. Use **Settings → Language packs**
+to add or remove languages. The files come from the official TinyASR and Silero
+repositories listed in the [voice notices](Notices/Voice.txt). Margin verifies
+the SHA-256 pins in `Models.sha256` before caching and loading files from
+`~/Library/Application Support/Margin/models`.
+
+If you skipped a pack, click the mic or hold Space to download it. Auto can
+identify a missing language after you speak and prompt you to download it.
+You can cancel a transfer. Click or hold again after it finishes to start a new
+recording. Downloads never use your microphone. Text editing works without packs.
+
 Select text, press **⌃⌥R** and click the mic once. Margin stops on a pause.
 You can click again to finish or hold **Space** and release it instead. Use **Esc**
 to cancel or **Tab** to type. Grant microphone access on first use and try again.
@@ -40,8 +53,7 @@ if you want to use a headset mic. If you switch inputs mid-command, cancel and r
 
 TinyASR processes microphone audio in memory on this Mac, with a 20-second limit
 per hold. Margin never uploads or saves the recording. Your configured provider receives the selected text and instruction for an edit,
-or the spoken text for direct translation. The app bundles three language
-packs, TinyLID for language detection and Silero for speech detection. See [voice notices](Notices/Voice.txt).
+or the spoken text for direct translation. Speech recognition uses only the local cache.
 The public v0.2.0 download and footprint below predate this local feature.
 
 ## Why Margin
@@ -131,15 +143,18 @@ Open Margin with **⌃⌥R** (Control–Option–R) or right-click → **Service
 Use Xcode and Rust 1.95.0 with both macOS targets installed. The native build
 uses vendored source and runs Cargo offline. Generate the three test WAVs locally
 with the Samantha and Lekha system voices. Keep that output private under `.build`.
-The app build needs neither the test voices nor the WAVs.
+The app build needs neither the test voices nor the WAVs. Before running speech
+tests, finish setup with all three languages or set `MARGIN_TEST_MODELS` to a
+directory containing all five verified files.
 
 ```sh
 rustup target add x86_64-apple-darwin aarch64-apple-darwin
 ./prepare-voice
-./voice-fixtures
-swift test
 ./build
 open dist/Margin.app
+# After setup finishes
+./voice-fixtures
+swift test
 ```
 
 Run `./package-dmg` to build a universal `dist/Margin.dmg`. Local builds use ad-hoc signing unless you set `SIGN_IDENTITY`.

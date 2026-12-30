@@ -4,6 +4,10 @@ import Testing
 
 @testable import Margin
 
+let testModels =
+  ProcessInfo.processInfo.environment["MARGIN_TEST_MODELS"]
+  .map { URL(fileURLWithPath: $0) } ?? ModelStore.directory
+
 private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
   .deletingLastPathComponent().deletingLastPathComponent()
 
@@ -47,7 +51,7 @@ private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
 }
 
 @Test func silentGujaratiDoesNotRunAnEdit() throws {
-  let stream = try SpeechStream(.gu, models: root.appendingPathComponent("Models"))
+  let stream = try SpeechStream(.gu, models: testModels)
   let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2))
   let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 14400))
   buffer.frameLength = buffer.frameCapacity
@@ -70,7 +74,7 @@ private func verifySpeech(auto: Bool) async throws {
     (.gu, "હિન્દીમાં અનુવાદ કરો", 4),
   ] {
     let capture = VoiceCapture(
-      auto ? .auto : language, models: root.appendingPathComponent("Models"))
+      auto ? .auto : language, models: testModels)
     let file = try AVAudioFile(
       forReading: root.appendingPathComponent(
         ".build/voice-fixtures/\(language.rawValue).wav"))
@@ -105,7 +109,7 @@ private func verifySpeech(auto: Bool) async throws {
   let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1))
   let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 144000))
   buffer.frameLength = buffer.frameCapacity
-  let models = root.appendingPathComponent("Models")
+  let models = testModels
   for db in [-50, -30, -14] {
     var seed: UInt64 = 9743
     // Uniform noise with the specified RMS, not peak amplitude.
@@ -146,7 +150,7 @@ private func verifySpeech(auto: Bool) async throws {
 @Test func clickEndsOnlyAfterSpeechAndPause() throws {
   let file = try AVAudioFile(
     forReading: root.appendingPathComponent(".build/voice-fixtures/gu.wav"))
-  let stream = try SpeechStream(.auto, models: root.appendingPathComponent("Models"))
+  let stream = try SpeechStream(.auto, models: testModels)
   let buffer = try #require(
     AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 48000))
   try file.read(into: buffer)
@@ -158,4 +162,26 @@ private func verifySpeech(auto: Bool) async throws {
   #expect(try stream.pausedAfterSpeech())
   let command = try stream.finish()
   #expect(command.transcript.contains("અનુવાદ"))
+}
+
+@Test func autoIdentifiesMissingGujaratiWithoutDownloading() throws {
+  let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: folder) }
+  for asset in VoiceAsset.shared {
+    try FileManager.default.copyItem(
+      at: testModels.appendingPathComponent(asset.rawValue),
+      to: folder.appendingPathComponent(asset.rawValue))
+  }
+  let file = try AVAudioFile(
+    forReading: root.appendingPathComponent(".build/voice-fixtures/gu.wav"))
+  let buffer = try #require(
+    AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 48000))
+  try file.read(into: buffer)
+  let stream = try SpeechStream(.auto, models: folder)
+  #expect(throws: VoiceError.needsPack(.gu)) {
+    try stream.accept(buffer)
+    _ = try stream.finish()
+  }
+  #expect(!ModelStore(folder: folder).contains(.gu))
 }

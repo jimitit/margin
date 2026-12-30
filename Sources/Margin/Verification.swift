@@ -35,6 +35,45 @@ extension Controller {
     anchor = NSPoint(
       x: NSScreen.main!.visibleFrame.midX - 165, y: NSScreen.main!.visibleFrame.midY + 180)
     panel.appearance = NSAppearance(named: .aqua)
+    if args.contains("--download-proof") {
+      let cache = dir.appendingPathComponent("models-" + UUID().uuidString)
+      store = ModelStore(folder: cache)
+      startPackSetup()
+      await shot("setup")
+      var captured = false
+      while packTask != nil {
+        if !captured, let file = packs.current, !VoiceAsset.shared.contains(file),
+          packs.fraction > 0.05 && packs.fraction < 0.95
+        {
+          await shot("download")
+          captured = true
+        }
+        await pause(50)
+      }
+      print("Setup result", packs.message, "progress captured", captured, cache.path)
+      for asset in VoiceAsset.allCases {
+        print(asset.rawValue, (try? asset.read(in: cache).count) ?? 0)
+      }
+      if packs.installed.count == VoiceAsset.allCases.count {
+        settings()
+        await shot("settings")
+        manage(.gu)
+        demoKeys.insert(provider)
+        voiceLanguage = .gu
+        show(.empty)
+        press(49, " ")
+        await pause(300)
+        await shot("fallback")
+        await packTask?.value
+        print(
+          "Hold fallback", voicePhase, voiceMessage, "mic off", voice == nil,
+          "verified", (try? VoiceAsset.gu.read(in: cache)) != nil)
+      } else {
+        await shot("failed")
+      }
+      quit()
+      return
+    }
     if let index = args.firstIndex(of: "--voice-fixtures"), index + 1 < args.count {
       let fixtures = URL(fileURLWithPath: args[index + 1], isDirectory: true)
       let hostMode = args.contains("--voice-host")

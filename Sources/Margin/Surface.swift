@@ -2,7 +2,8 @@ import ServiceManagement
 import SwiftUI
 
 enum Page {
-  case welcome, key, choose, waiting, preview, settings, denied, failure, copy, copied, unchanged,
+  case packs, welcome, key, choose, waiting, preview, settings, denied, failure, copy, copied,
+    unchanged,
     empty
 }
 struct Mark: Shape {
@@ -30,6 +31,7 @@ struct Surface: View {
     switch m.page {
     case .choose: return "Rewrite"
     case .preview, .waiting: return m.resultTitle
+    case .packs: return "Set up voice on this Mac"
     case .welcome: return "Welcome to Margin"
     case .key: return "Connect " + m.provider.rawValue
     case .settings: return "Margin"
@@ -66,7 +68,7 @@ struct Surface: View {
         {
           Text("OFFLINE DEMO").font(.system(size: 10, weight: .semibold)).foregroundStyle(green)
         }
-        Button(action: m.close) {
+        Button(action: m.page == .packs ? m.finishPackSetup : m.close) {
           Image(systemName: "xmark.circle.fill").font(.system(size: 16)).frame(
             width: 23, height: 23
           ).contentShape(Rectangle()).foregroundStyle(.secondary)
@@ -79,7 +81,7 @@ struct Surface: View {
       }
       contents
     }
-    .padding(18).frame(width: m.page == .welcome ? 436 : 372, alignment: .leading)
+    .padding(18).frame(width: [.packs, .welcome].contains(m.page) ? 436 : 372, alignment: .leading)
     .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 17))
     .overlay(RoundedRectangle(cornerRadius: 17).strokeBorder(Color.primary.opacity(0.14)))
     .tint(green)
@@ -89,43 +91,99 @@ struct Surface: View {
     }
     .onChange(of: writing) { _, v in m.typing = v }
   }
+  @ViewBuilder var packProgress: some View {
+    if let file = m.packs.current {
+      VStack(alignment: .leading, spacing: 6) {
+        HStack {
+          Text(file.title).fontWeight(.medium)
+          Spacer()
+          Text(m.packs.fraction, format: .percent.precision(.fractionLength(0)))
+            .monospacedDigit().foregroundStyle(.secondary)
+          if m.page != .packs { Button("Cancel", action: m.stopDownloads).controlSize(.small) }
+        }
+        ProgressView(value: m.packs.fraction).accessibilityLabel("Downloading " + file.title)
+      }
+    }
+    if !m.packs.message.isEmpty {
+      Text(m.packs.message).font(.callout).fixedSize(horizontal: false, vertical: true)
+    }
+  }
+  @ViewBuilder var languagePacks: some View {
+    VStack(alignment: .leading, spacing: 9) {
+      ForEach(VoiceLanguage.supported, id: \.self) { language in
+        if let asset = language.asset {
+          HStack {
+            let installed = m.packs.installed.contains(asset)
+            if m.page == .packs {
+              Toggle(
+                language.name,
+                isOn: Binding(
+                  get: { m.packs.selected.contains(language) },
+                  set: { m.selectPack(language, enabled: $0) }
+                )
+              ).toggleStyle(.checkbox).disabled(installed)
+            } else {
+              Text(language.name)
+            }
+            Spacer()
+            Text(
+              installed
+                ? "Installed"
+                : ByteCountFormatter.string(fromByteCount: asset.bytes, countStyle: .file)
+            )
+            .font(.callout).foregroundStyle(.secondary)
+            if m.page == .settings {
+              Button(installed ? "Remove" : "Add") { m.manage(asset) }
+                .controlSize(.small).disabled(m.packs.current != nil)
+                .accessibilityLabel((installed ? "Remove " : "Add ") + language.name)
+            }
+          }
+        }
+      }
+    }.padding(12).background(green.opacity(0.08), in: RoundedRectangle(cornerRadius: 9))
+    packProgress
+  }
   @ViewBuilder var voiceRow: some View {
-    HStack(spacing: 8) {
-      switch m.voicePhase {
-      case .idle:
-        Button {
-          writing = false
-          m.beginVoice(click: true)
-        } label: {
-          Label("Click or hold Space", systemImage: "mic.fill")
-            .fontWeight(.medium).foregroundStyle(green)
-            .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
-            .contentShape(Rectangle())
-        }.buttonStyle(.plain).help("Click once to finish on a pause, or hold Space to talk.")
-      case .permission: Text("Waiting for microphone access…")
-      case .listening:
-        Button(action: m.releaseVoice) {
-          Label(
-            m.handsFree ? "Listening… Click to finish" : "Listening… Release to run",
-            systemImage: "stop.circle.fill"
-          ).foregroundStyle(green)
-        }.buttonStyle(.plain)
-      case .processing: Label("Transcribing on this Mac…", systemImage: "waveform")
-      case .heard:
-        Label(m.transcript, systemImage: "waveform").lineLimit(4)
-          .fixedSize(horizontal: false, vertical: true)
-      }
-      Spacer(minLength: 0)
-      if m.voicePhase == .idle {
-        Picker("Voice language", selection: $m.voiceLanguage) {
-          ForEach(VoiceLanguage.allCases, id: \.self) { Text($0.name).tag($0) }
-        }.labelsHidden().frame(width: 103).accessibilityLabel("Voice language").help(
-          "Auto detects English, Hindi and Gujarati.")
-      } else {
-        Text("Esc").font(.caption).foregroundStyle(.secondary)
-      }
-    }.padding(.horizontal, 10).frame(minHeight: 36).padding(.vertical, 2)
-      .background(green.opacity(0.09), in: RoundedRectangle(cornerRadius: 9))
+    if m.packs.current != nil {
+      packProgress
+    } else {
+      HStack(spacing: 8) {
+        switch m.voicePhase {
+        case .idle:
+          Button {
+            writing = false
+            m.beginVoice(click: true)
+          } label: {
+            Label("Click or hold Space", systemImage: "mic.fill")
+              .fontWeight(.medium).foregroundStyle(green)
+              .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+              .contentShape(Rectangle())
+          }.buttonStyle(.plain).help("Click once to finish on a pause, or hold Space to talk.")
+        case .permission: Text("Waiting for microphone access…")
+        case .listening:
+          Button(action: m.releaseVoice) {
+            Label(
+              m.handsFree ? "Listening… Click to finish" : "Listening… Release to run",
+              systemImage: "stop.circle.fill"
+            ).foregroundStyle(green)
+          }.buttonStyle(.plain)
+        case .processing: Label("Transcribing on this Mac…", systemImage: "waveform")
+        case .heard:
+          Label(m.transcript, systemImage: "waveform").lineLimit(4)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        Spacer(minLength: 0)
+        if m.voicePhase == .idle {
+          Picker("Voice language", selection: $m.voiceLanguage) {
+            ForEach(VoiceLanguage.allCases, id: \.self) { Text($0.name).tag($0) }
+          }.labelsHidden().frame(width: 103).accessibilityLabel("Voice language").help(
+            "Auto detects English, Hindi and Gujarati.")
+        } else {
+          Text("Esc").font(.caption).foregroundStyle(.secondary)
+        }
+      }.padding(.horizontal, 10).frame(minHeight: 36).padding(.vertical, 2)
+        .background(green.opacity(0.09), in: RoundedRectangle(cornerRadius: 9))
+    }
     if !m.voiceMessage.isEmpty {
       Text(m.voiceMessage).font(.callout).fixedSize(horizontal: false, vertical: true)
     }
@@ -229,6 +287,27 @@ struct Surface: View {
         Spacer()
         primary(m.mock ? "Try setup" : "Save to Keychain", m.save).disabled(m.draft.isEmpty)
       }
+    case .packs:
+      Text(
+        "Margin is downloading voice files for offline recognition. Your microphone stays off during setup."
+      )
+      .fixedSize(horizontal: false, vertical: true)
+      languagePacks
+      Text(
+        "Includes speech and language detection for Auto. You can change languages anytime in Settings."
+      )
+      .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      HStack {
+        Button("Skip", action: m.finishPackSetup)
+        Spacer()
+        if !m.packs.message.isEmpty {
+          primary("Retry") { m.download(m.packs.setupFiles) }
+        } else if m.packs.selected.isEmpty {
+          primary("Continue", m.finishPackSetup)
+        } else {
+          Text(m.packs.size + " total").foregroundStyle(.secondary)
+        }
+      }
     case .settings:
       providerPicker
       Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 10) {
@@ -263,6 +342,9 @@ struct Surface: View {
         Spacer()
         Text(m.notice).font(.caption).foregroundStyle(.secondary)
       }
+      Divider()
+      Text("Language packs").fontWeight(.semibold)
+      languagePacks
       Divider()
       Toggle(isOn: $m.floating) {
         Text("Show button after selection").frame(maxWidth: .infinity, alignment: .leading)
