@@ -276,7 +276,7 @@ final class VoiceCapture {
     let engine = AVAudioEngine()
     let input = engine.inputNode
     try Microphone.configure(input, preferBuiltIn: preferBuiltIn)
-    let format = input.outputFormat(forBus: 0)
+    let format = input.inputFormat(forBus: 0)
     guard format.sampleRate > 0, format.channelCount > 0 else { throw VoiceError.audio }
     input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
       self?.enqueue(buffer)
