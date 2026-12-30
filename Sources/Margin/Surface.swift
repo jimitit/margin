@@ -74,6 +74,9 @@ struct Surface: View {
         .buttonStyle(.plain).help("Close (Esc)").accessibilityLabel("Close")
       }
       if m.page != .copied { Divider() }
+      if m.page != .choose && !m.transcript.isEmpty {
+        Label(m.transcript, systemImage: "waveform").foregroundStyle(green).lineLimit(3)
+      }
       contents
     }
     .padding(18).frame(width: m.page == .welcome ? 436 : 372, alignment: .leading)
@@ -86,6 +89,31 @@ struct Surface: View {
     }
     .onChange(of: writing) { _, v in m.typing = v }
   }
+  @ViewBuilder var voiceRow: some View {
+    HStack(spacing: 8) {
+      Image(systemName: m.voicePhase == .listening ? "waveform" : "mic.fill")
+        .foregroundStyle(green).accessibilityHidden(true)
+      switch m.voicePhase {
+      case .idle: Text("Hold Space to speak")
+      case .permission: Text("Waiting for microphone access…")
+      case .listening: Text("Listening… Release to run")
+      case .processing: Text("Transcribing on this Mac…")
+      case .heard: Text(m.transcript).lineLimit(4).fixedSize(horizontal: false, vertical: true)
+      }
+      Spacer(minLength: 0)
+      if m.voicePhase == .idle {
+        Picker("Voice language", selection: $m.voiceLanguage) {
+          ForEach(VoiceLanguage.allCases, id: \.self) { Text($0.name).tag($0) }
+        }.labelsHidden().frame(width: 103).accessibilityLabel("Voice language")
+      } else {
+        Text("Esc").font(.caption).foregroundStyle(.secondary)
+      }
+    }.padding(.horizontal, 10).frame(minHeight: 36).padding(.vertical, 2)
+      .background(green.opacity(0.09), in: RoundedRectangle(cornerRadius: 9))
+    if !m.voiceMessage.isEmpty {
+      Text(m.voiceMessage).font(.callout).fixedSize(horizontal: false, vertical: true)
+    }
+  }
   @ViewBuilder var contents: some View {
     switch m.page {
     case .choose:
@@ -93,11 +121,13 @@ struct Surface: View {
         Label(String(m.input.prefix(100)), systemImage: "doc.on.clipboard").font(.callout)
           .lineLimit(1).foregroundStyle(.secondary)
       }
+      voiceRow
       VStack(spacing: 2) {
         ForEach(0..<4, id: \.self) { i in
           OptionRow(i: i, green: green, direct: m.editable) { m.start(i) }
         }
       }
+      .disabled(m.voicePhase != .idle)
       HStack {
         Image(systemName: "pencil").foregroundStyle(green)
         TextField("Tab to add an instruction…", text: $m.instruction)
@@ -107,6 +137,7 @@ struct Surface: View {
           .buttonStyle(.plain).disabled(m.instruction.trimmingCharacters(in: .whitespaces).isEmpty)
           .accessibilityLabel("Run instruction")
       }.padding(10).background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 9))
+        .disabled(m.voicePhase != .idle)
     case .waiting:
       HStack {
         ProgressView().controlSize(.small)

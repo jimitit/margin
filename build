@@ -3,6 +3,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 if [[ -d /Applications/Xcode.app/Contents/Developer ]]; then export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer; fi
 
+./prepare-voice
+shasum -a 256 -c Models.sha256
 mkdir -p dist
 stage=$(mktemp -d dist/.build.XXXXXXXX)
 trap 'rm -rf "$stage"' EXIT
@@ -24,9 +26,12 @@ fi
 strip -x "$binary"
 cp Info.plist "$app/Contents/"
 cp Artwork/Margin.icns "$app/Contents/Resources/"
+mkdir "$app/Contents/Resources/Models"
+cp Models/*.tzf Models/silero_vad.onnx "$app/Contents/Resources/Models/"
+cp -R Notices "$app/Contents/Resources/"
 SIGN_ID="${SIGN_IDENTITY:--}"
 if [[ "$SIGN_ID" == "Developer ID Application:"* ]]; then
-  ./bounded 60 codesign --force --options runtime --timestamp --sign "$SIGN_ID" "$app"
+  ./bounded 60 codesign --force --options runtime --entitlements Audio.entitlements --timestamp --sign "$SIGN_ID" "$app"
 else
   ./bounded 60 codesign --force --sign "$SIGN_ID" "$app"
 fi

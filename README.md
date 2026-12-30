@@ -3,7 +3,7 @@
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-24292f)
 [![Universal DMG · Tiny (874 KB)](https://img.shields.io/badge/Universal_DMG-Tiny_%28874_KB%29-09695c)](https://github.com/jimitit/margin/releases/download/v0.2.0/Margin.dmg)
 [![Idle RAM 11.03 MiB](https://img.shields.io/badge/Idle_RAM-11.03_MiB-09695c)](#why-margin)
-[![Zero Dependencies](https://img.shields.io/badge/Zero_Dependencies-24292f)](Package.swift)
+[![On-device speech](https://img.shields.io/badge/Speech-TinyASR-09695c)](Notices/Voice.txt)
 [![MIT License](https://img.shields.io/badge/MIT_License-24292f)](LICENSE)
 [![Latest Release](https://img.shields.io/github/v/release/jimitit/margin?label=Latest%20Release&color=09695c)](https://github.com/jimitit/margin/releases/latest)
 
@@ -16,9 +16,27 @@
   <img src="docs/images/rewrite-dark.png" width="48%" alt="Rewrite choices in dark mode">
 </p>
 
+## Voice commands on the local branch
+
+Select text and press **⌃⌥R**. Choose English, हिन्दी or ગુજરાતી in the rewrite panel.
+Hold **Space** while saying a command and release it to run. On first use, grant
+microphone access and hold Space again. Press **Esc** to cancel. If you prefer
+typing, press **Tab** to enter a custom instruction. The numbered actions still work.
+
+Try “make it shorter”, “व्याकरण ठीक करो” or “હિન્દીમાં અનુવાદ કરો”.
+Margin shows the transcript before running the edit. An exact grammar command uses
+the usual immediate replacement for editable text. Other edits follow the existing
+review or copy flow. Free-form instructions go to your configured rewrite provider.
+
+TinyASR processes microphone audio in memory on this Mac, with a 20-second limit
+per hold. Margin never uploads or saves the recording. Only the selection and
+text instruction for an edit go to the provider. The app bundles three language
+packs and TinyASR’s voice activity detector. See [voice notices](Notices/Voice.txt).
+The public v0.2.0 download and footprint below predate this local feature.
+
 ## Why Margin
 
-The entire universal download fits in **under 1 MB**. Margin runs in the menu bar and uses your own API key.
+The published v0.2.0 universal download fits in **under 1 MB**. Margin runs in the menu bar and uses your own API key.
 
 | Footprint | Measured size or usage |
 | --- | --- |
@@ -100,9 +118,15 @@ Open Margin with **⌃⌥R** (Control–Option–R) or right-click → **Service
 
 ## Build from Source
 
-With Xcode installed and its developer tools selected, run these commands from the checkout.
+Use Xcode and Rust 1.95.0 with both macOS targets installed. The native build
+uses vendored source and runs Cargo offline. Generate the three test WAVs locally
+with the Samantha and Lekha system voices. Keep that output private under `.build`.
+The app build needs neither the test voices nor the WAVs.
 
 ```sh
+rustup target add x86_64-apple-darwin aarch64-apple-darwin
+./prepare-voice
+./voice-fixtures
 swift test
 ./build
 open dist/Margin.app

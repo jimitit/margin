@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 
 extension Controller {
@@ -10,7 +11,7 @@ extension Controller {
     func pause(_ ms: UInt64 = 100) async { try? await Task.sleep(nanoseconds: ms * 1_000_000) }
     func shot(_ name: String) async {
       await pause()
-      let v = panel.contentView!
+      guard let v = panel.contentView else { print("No panel for", name); return }
       fputs("capture \(name) \(v.bounds)\n", stderr)
       v.layoutSubtreeIfNeeded()
       let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
@@ -18,9 +19,12 @@ extension Controller {
       try! rep.representation(using: .png, properties: [:])!.write(
         to: dir.appendingPathComponent(name + ".png"))
     }
-    func press(_ code: UInt16, _ char: String = "", flags: NSEvent.ModifierFlags = []) {
+    func press(
+      _ code: UInt16, _ char: String = "", type: NSEvent.EventType = .keyDown,
+      flags: NSEvent.ModifierFlags = []
+    ) {
       let e = NSEvent.keyEvent(
-        with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+        with: type, location: .zero, modifierFlags: flags, timestamp: 0,
         windowNumber: panel.windowNumber, context: nil, characters: char,
         charactersIgnoringModifiers: char, isARepeat: false, keyCode: code)!
       NSApp.sendEvent(e)
@@ -28,6 +32,94 @@ extension Controller {
     anchor = NSPoint(
       x: NSScreen.main!.visibleFrame.midX - 165, y: NSScreen.main!.visibleFrame.midY + 180)
     panel.appearance = NSAppearance(named: .aqua)
+    if let index = args.firstIndex(of: "--voice-fixtures"), index + 1 < args.count {
+      let fixtures = URL(fileURLWithPath: args[index + 1], isDirectory: true)
+      let hostMode = args.contains("--voice-host")
+      demoKeys.insert(provider)
+      print("AX trusted", AXIsProcessTrusted(), "shortcut", notice.isEmpty)
+      fflush(stdout)
+      if hostMode {
+        // Wait for a real shortcut. Proof mode never pastes into the source application.
+        for _ in 0..<600 where page != .choose { await pause(100) }
+        guard page == .choose, let focus else {
+          print("No host selection", page)
+          quit()
+          return
+        }
+        print(
+          "Host", focus.host.bundleIdentifier ?? "", "source", focus.source,
+          "Docs", focus.element.map { focus.origin?.docsEditor(containing: $0) == true } ?? false,
+          "length", input.count, "editable", focus.editable)
+      } else {
+        focus = Focus(
+          host: .current, element: nil, selection: Selection(sample, range: nil)!,
+          editable: true, source: .accessibility)
+        begin(sample)
+      }
+      let selection = input
+      let savedFocus = focus
+      await shot("chooser")
+      for language in VoiceLanguage.allCases {
+        if page != .choose || !presented {
+          focus = savedFocus
+          begin(selection)
+        }
+        voiceLanguage = language
+        await pause()
+        press(49, " ")
+        guard voicePhase == .listening, let capture = voice else {
+          print("Space did not start", voicePhase, "typing", typing)
+          quit()
+          return
+        }
+        let code = language.rawValue
+        if language == .en { await shot("listening") }
+        do {
+          let file = try AVAudioFile(forReading: fixtures.appendingPathComponent(code + ".wav"))
+          let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 1024)!
+          let start = ProcessInfo.processInfo.systemUptime
+          while file.framePosition < file.length {
+            try file.read(into: buffer)
+            let time = start + Double(file.framePosition) / file.processingFormat.sampleRate
+            let wait = max(0, time - ProcessInfo.processInfo.systemUptime)
+            try await Task.sleep(nanoseconds: UInt64(wait * 1e9))
+            capture.enqueue(buffer)
+          }
+        } catch {
+          print("Fixture read failed", code)
+          quit()
+          return
+        }
+        let released = ProcessInfo.processInfo.systemUptime
+        press(49, " ", type: .keyUp)
+        for _ in 0..<1000 where voicePhase == .processing { await pause(5) }
+        let latency = ProcessInfo.processInfo.systemUptime - released
+        print(code, "release to transcript", latency, transcript, voiceMessage)
+        fflush(stdout)
+        guard voicePhase == .heard else {
+          quit()
+          return
+        }
+        await shot(code + "-transcript")
+        await work?.value
+        await work?.value
+        print(
+          code, "preset", preset, "result", presented ? String(describing: page) : "closed",
+          "simulated replacement", proofReplacement != nil)
+        if !hostMode && presented { await shot(code + "-result") }
+        proofReplacement = nil
+        close()
+      }
+      focus = savedFocus
+      begin(selection)
+      await pause()
+      press(49, " ")
+      press(53)
+      print("Esc cancelled", !presented && voice == nil && voicePhase == .idle)
+      fflush(stdout)
+      quit()
+      return
+    }
     if args.contains("--trigger-only") {
       await captureTrigger(in: dir, at: anchor)
       quit()

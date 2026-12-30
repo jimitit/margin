@@ -1,0 +1,14 @@
+#!/bin/bash
+# Generate private, local test inputs. Never distribute Apple system voice output.
+set -euo pipefail
+cd "$(dirname "$0")"
+mkdir -p .build/voice-fixtures
+record_fixture() {
+  local file=".build/voice-fixtures/$1.wav"
+  /usr/bin/say -v "$2" -r 158 -o "$file" --data-format=LEI16@24000 "$3"
+  test "$(stat -f %z "$file")" -gt 10000 || { echo "Empty $file. Check the $2 system voice."; exit 1; }
+}
+record_fixture en Samantha 'make it shorter'
+record_fixture hi Lekha 'व्याकरण ठीक करो'
+# Gujarati, written phonetically for the Hindi system voice.
+record_fixture gu Lekha 'हिन्दी मां अनुवाद करो'

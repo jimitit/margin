@@ -1,0 +1,19 @@
+Margin voice commands
+
+TinyASR by dkaraush and contributors
+https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84
+The native Rust library and C API are compiled from unmodified source.
+English (en-ru-uk.tzf), Hindi (hi-mr-ur.tzf) and Gujarati (gu-bn-pa-si-or-as.tzf)
+are unmodified TinyASR model packs, decompressed from TelegramMessenger/TinyASR
+https://huggingface.co/TelegramMessenger/TinyASR/tree/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models
+The library and packs are licensed under Apache License 2.0. See TinyASR-Apache-2.0.txt.
+Models were trained primarily on YODAS v3 (ESPnet, CC BY 3.0).
+https://huggingface.co/datasets/espnet/yodas3
+https://creativecommons.org/licenses/by/3.0/
+
+TinyASR uses silero_vad.onnx from the same model snapshot for voice activity detection.
+Copyright 2020-present Silero Team, MIT. See Silero-MIT.txt.
+https://github.com/snakers4/silero-vad
+
+Statically linked Rust standard library (1.95.0), copyright The Rust Project Developers.
+See Rust-MIT.txt and Rust-library.html for library and third-party notices.

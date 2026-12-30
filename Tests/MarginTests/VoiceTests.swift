@@ -1,0 +1,83 @@
+import AVFoundation
+import Cocoa
+import Testing
+
+@testable import Margin
+
+private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+  .deletingLastPathComponent().deletingLastPathComponent()
+
+@Test func onlyExactSpokenPresetsReplaceTheInstruction() throws {
+  for (text, index) in [
+    ("  FIX  grammar! ", 0), ("व्याकरण ठीक करो।", 0), ("વ્યાકરણ સુધારો.", 0),
+    ("Clean and crisp", 1), ("Client-ready", 2), ("Make it shorter.", 3),
+    ("इसे छोटा करो", 3), ("આને ટૂંકું કરો", 3),
+  ] {
+    #expect(VoiceCommand(text)?.index == index)
+  }
+  for text in ["Fix grammar and translate", "Translate to Hindi!", "હિન્દીમાં અનુવાદ કરો."] {
+    let command = try #require(VoiceCommand(text))
+    #expect(command.index == 4)
+    #expect(Edit("Sample", command.index, command.transcript).system.contains(text))
+  }
+  #expect(VoiceCommand("  … ") == nil)
+}
+
+@MainActor @Test func cancelDiscardsTranscriptAndDelayedRun() async throws {
+  let controller = Controller()
+  controller.page = .choose
+  controller.presented = true
+  controller.input = "Selection"
+  controller.preset = 2
+  controller.heard(try #require(VoiceCommand("Make it shorter.")))
+  #expect(controller.voicePhase == .heard)
+  let pending = controller.work
+  controller.close()
+  await pending?.value
+  #expect(controller.voicePhase == .idle)
+  #expect(controller.transcript.isEmpty)
+  #expect(controller.preset == 2)
+  #expect(controller.instruction.isEmpty)
+}
+
+@Test func missingSpeechPackFailsSafely() {
+  #expect(throws: VoiceError.model) {
+    _ = try SpeechStream(.hi, models: root.appendingPathComponent("missing"))
+  }
+}
+
+@Test func silentGujaratiDoesNotRunAnEdit() throws {
+  let stream = try SpeechStream(.gu, models: root.appendingPathComponent("Models"))
+  let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2))
+  let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 14400))
+  buffer.frameLength = buffer.frameCapacity
+  for i in 0..<2 { buffer.floatChannelData![i].initialize(repeating: 0, count: 14400) }
+  try stream.accept(buffer)
+  #expect(throws: VoiceError.silence) { _ = try stream.finish() }
+}
+
+@Test func voiceFixturesThroughCaptureAndTinyASR() async throws {
+  for (language, expected, index) in [
+    (VoiceLanguage.en, "make it shorter", 3), (.hi, "व्याकरण ठीक करो", 0),
+    (.gu, "હિન્દીમાં અનુવાદ કરો", 4),
+  ] {
+    let capture = VoiceCapture(language, models: root.appendingPathComponent("Models"))
+    let file = try AVAudioFile(
+      forReading: root.appendingPathComponent(
+        ".build/voice-fixtures/\(language.rawValue).wav"))
+    let buffer = try #require(
+      AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 1024))
+    while file.framePosition < file.length {
+      try file.read(into: buffer)
+      capture.enqueue(buffer)
+    }
+    let result = await withCheckedContinuation { continuation in
+      capture.finish { continuation.resume(returning: $0) }
+    }
+    let command = try result.get()
+    #expect(
+      command.transcript.lowercased().trimmingCharacters(in: .punctuationCharacters) == expected)
+    #expect(command.index == index)
+    withExtendedLifetime(capture) {}
+  }
+}

@@ -1,0 +1,17 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+if [[ -x .build/voice-tools/cargo/bin/cargo ]]; then
+  export CARGO_HOME="$PWD/.build/voice-tools/cargo" RUSTUP_HOME="$PWD/.build/voice-tools/rustup"
+  export PATH="$CARGO_HOME/bin:$PATH"
+fi
+export MACOSX_DEPLOYMENT_TARGET=14.0
+out="$PWD/.build/tiny"
+libs=()
+for target in x86_64-apple-darwin aarch64-apple-darwin; do
+  if [[ "$target" == x86* ]]; then cpu=haswell; else cpu=apple-m1; fi
+  RUSTFLAGS="-Ctarget-cpu=$cpu" cargo build --manifest-path Vendor/TinyASR/Cargo.toml \
+    --offline --target-dir "$out" --release --lib --features c-api --target "$target"
+  libs+=("$out/$target/release/libtinyasr.a")
+done
+lipo -create "${libs[@]}" -output "$out/libtinyasr.a"

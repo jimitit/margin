@@ -1,7 +1,7 @@
 import Carbon
 import SwiftUI
 
-let args = CommandLine.arguments
+var args: [String] { CommandLine.arguments }
 let app = NSApplication.shared
 let delegate = Controller()
 app.delegate = delegate
@@ -11,7 +11,7 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
   let mock = args.contains("--mock-api")
   var proof: Bool { mock && args.contains("--verify") }
   let prefs = UserDefaults.standard
-  var trusted: Bool { !proof && AXIsProcessTrusted() }
+  var trusted: Bool { (!proof || args.contains("--voice-host")) && AXIsProcessTrusted() }
   @Published var provider: Provider = .anthropic {
     didSet {
       remember(provider.rawValue, "provider")
@@ -47,6 +47,14 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
   var guideTask: Task<Void, Never>?
   @Published var page = Page.welcome
   @Published var clean = false
+  @Published var voiceLanguage: VoiceLanguage = .en {
+    didSet { remember(voiceLanguage.rawValue, "voiceLanguage") }
+  }
+  @Published var voicePhase = VoicePhase.idle
+  @Published var voiceMessage = ""
+  @Published var transcript = ""
+  var voice: VoiceCapture?
+  var voiceTimer: Timer?
   @Published var instruction = ""
   @Published var draft = ""
   @Published var notice = ""
@@ -105,6 +113,7 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
       provider = Provider.restored(
         prefs.string(forKey: "provider"), legacyRouter: prefs.bool(forKey: "router"))
       deepSeekModel = prefs.string(forKey: "deepSeekModel") ?? Provider.defaultDeepSeekModel
+      voiceLanguage = VoiceLanguage(rawValue: prefs.string(forKey: "voiceLanguage") ?? "") ?? .en
       model = prefs.string(forKey: "model") ?? model
       block = prefs.string(forKey: "block") ?? block
       floating = prefs.bool(forKey: "floating")
@@ -115,12 +124,15 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     } else {
       bind()
     }
-    local = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(lostPanelFocus),
+      name: NSWindow.didResignKeyNotification, object: panel)
+    local = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
       self?.handle(event) == true ? nil : event
     }
     outside = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) {
       [weak self] _ in
-      guard self?.isOverChip != true else { return }
+      guard self?.proof != true, self?.voicePhase != .permission, self?.isOverChip != true else { return }
       self?.hideChip()
       if self?.presented == true && self?.page != .welcome { self?.close() }
     }
@@ -213,6 +225,7 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     }
   }
   func show(_ next: Page) {
+    if next == .choose || voicePhase != .idle { cancelVoice() }
     hideChip()
     typing = false
     clean = (next == .preview || next == .copy) && input.count > 1200
@@ -247,6 +260,7 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
   func close() {
     if page == .welcome { clearGuide() }
     presented = false
+    cancelVoice()
     serial += 1
     work?.cancel()
     panel.orderOut(nil)
@@ -261,10 +275,16 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
   }
   func handle(_ event: NSEvent) -> Bool {
     guard panel.isVisible else { return false }
+    if event.type == .keyUp {
+      guard event.keyCode == 49, voicePhase != .idle else { return false }
+      releaseVoice()
+      return true
+    }
     if event.keyCode == 53 {
       close()
       return true
     }
+    if voicePhase != .idle { return true }
     if event.modifierFlags.contains(.command) {
       if (page == .preview || page == .copy) && event.charactersIgnoringModifiers == "c" {
         copyResult()
@@ -277,6 +297,11 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
       return false
     }
     if page == .choose && !typing {
+      if event.keyCode == 49, event.modifierFlags.intersection([.control, .option, .shift]).isEmpty
+      {
+        if !event.isARepeat { beginVoice() }
+        return true
+      }
       if event.keyCode == 48 {
         NotificationCenter.default.post(name: .init("MarginWrite"), object: nil)
         return true
@@ -464,7 +489,8 @@ class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     }
   }
   func start(_ i: Int) {
-    guard page != .waiting, i != 4 || !instruction.trimmingCharacters(in: .whitespaces).isEmpty
+    guard voicePhase == .idle, page != .waiting,
+      i != 4 || !instruction.trimmingCharacters(in: .whitespaces).isEmpty
     else { return }
     guard let key else {
       setup()
