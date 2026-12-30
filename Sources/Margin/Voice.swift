@@ -23,6 +23,12 @@ struct VoiceCommand {
   let transcript: String
   let index: Int
 
+  private static let fillers: Set<String> = [
+    "yes", "yeah", "yep", "yup", "ok", "okay", "uh", "um", "umm", "uhh", "ah", "oh",
+    "hmm", "hm", "hmmm", "huh", "no", "nope", "હા", "હાં", "હમ્મ", "હું", "ના", "ઓકે",
+    "हाँ", "हां", "हा", "हूँ", "हम्म", "जी", "ओके", "नहीं",
+  ]
+
   init?(_ text: String) {
     transcript = text.trimmingCharacters(in: .whitespacesAndNewlines)
     let phrase = transcript.lowercased()
@@ -38,7 +44,9 @@ struct VoiceCommand {
     case "shorten", "shorten it", "make it shorter", "please make it shorter",
       "इसे छोटा करो", "ટૂંકું કરો", "આને ટૂંકું કરો":
       index = 3
-    default: index = 4
+    default:
+      guard !Self.fillers.contains(phrase) else { return nil }
+      index = 4
     }
   }
 }
@@ -49,16 +57,52 @@ enum VoiceError: String, Error {
   case silence = "No speech detected. Hold Space and try again."
 }
 
+// Use Silero explicitly before accepting a transcript. The recognizer can emit
+// plausible words even if its own end-of-turn detection never saw speech.
+final class SpeechDetector {
+  private let handle: OpaquePointer
+
+  init(models: URL) throws {
+    guard let data = try? Data(contentsOf: models.appendingPathComponent("tinylid.bin")),
+      let vad = try? Data(contentsOf: models.appendingPathComponent("silero_vad.onnx")),
+      let handle = data.withUnsafeBytes({
+        tinylid_load($0.bindMemory(to: UInt8.self).baseAddress, $0.count)
+      })
+    else { throw VoiceError.model }
+    let status = vad.withUnsafeBytes {
+      tinylid_set_vad(handle, $0.bindMemory(to: UInt8.self).baseAddress, $0.count)
+    }
+    guard status == 0 else {
+      tinylid_free(handle)
+      throw VoiceError.model
+    }
+    self.handle = handle
+  }
+  deinit { tinylid_free(handle) }
+
+  func speech(in audio: [Float]) throws -> [Float] {
+    guard !audio.isEmpty else { throw VoiceError.silence }
+    var output = [Float](repeating: 0, count: audio.count)
+    let count = tinylid_speech(handle, audio, audio.count, &output)
+    guard count >= 0 else { throw VoiceError.model }
+    guard count > 0 else { throw VoiceError.silence }
+    output.removeLast(output.count - Int(count))
+    return output
+  }
+}
+
 // One serial worker owns both native handles and the stateful sample rate converter.
 final class SpeechStream {
   private let model: OpaquePointer
   private let session: OpaquePointer
   private let format = AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1)!
   private var converter: AVAudioConverter?
-  private var audibleSamples = 0
+  private let detector: SpeechDetector
+  private var audio: [Float] = []
   private var words: [String] = []
 
   init(_ language: VoiceLanguage, models: URL) throws {
+    self.detector = try SpeechDetector(models: models)
     let path = models.appendingPathComponent(language.pack).path
     let detector = models.appendingPathComponent("silero_vad.onnx").path
     guard let model = tinyasr_load_file(path, detector, nil, 0) else { throw VoiceError.model }
@@ -113,10 +157,8 @@ final class SpeechStream {
       }
       guard status != .error, let samples = pcm.floatChannelData else { throw VoiceError.audio }
       if pcm.frameLength > 0 {
-        // Very short silent clips can produce a spurious token in some packs.
-        for i in 0..<Int(pcm.frameLength) where abs(samples[0][i]) > 0.003 {
-          audibleSamples += 1
-        }
+        audio.append(
+          contentsOf: UnsafeBufferPointer(start: samples[0], count: Int(pcm.frameLength)))
         try consume(tinyasr_session_push(session, samples[0], Int(pcm.frameLength)))
       }
       if status != .haveData || pcm.frameLength == 0 { return }
@@ -125,7 +167,7 @@ final class SpeechStream {
 
   func finish() throws -> VoiceCommand {
     if let converter { try convert(nil, with: converter) }
-    guard audibleSamples >= 320 else { throw VoiceError.silence }
+    _ = try detector.speech(in: audio)
     try consume(tinyasr_session_finish(session))
     guard let command = VoiceCommand(words.joined(separator: " ")) else { throw VoiceError.silence }
     return command

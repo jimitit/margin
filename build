@@ -27,7 +27,7 @@ strip -x "$binary"
 cp Info.plist "$app/Contents/"
 cp Artwork/Margin.icns "$app/Contents/Resources/"
 mkdir "$app/Contents/Resources/Models"
-cp Models/*.tzf Models/silero_vad.onnx "$app/Contents/Resources/Models/"
+cp Models/*.tzf Models/silero_vad.onnx Models/tinylid.bin "$app/Contents/Resources/Models/"
 cp -R Notices "$app/Contents/Resources/"
 SIGN_ID="${SIGN_IDENTITY:--}"
 if [[ "$SIGN_ID" == "Developer ID Application:"* ]]; then

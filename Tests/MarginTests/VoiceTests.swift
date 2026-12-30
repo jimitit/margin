@@ -81,3 +81,39 @@ private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
     withExtendedLifetime(capture) {}
   }
 }
+
+@Test func fillersAloneNeverDispatch() {
+  for word in [
+    "હા.", "હાં!", "हाँ।", "हां", "जी", "  YES… ", "yeah", "ok", "Okay!", "Uh", "Um", "Hmm.", "hmm",
+  ] {
+    #expect(VoiceCommand(word) == nil)
+  }
+  #expect(VoiceCommand("Okay, make it clearer")?.index == 4)
+  #expect(VoiceCommand("Translate")?.index == 4)
+}
+
+@Test func roomNoiseCannotDispatch() throws {
+  let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1))
+  let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 144000))
+  buffer.frameLength = buffer.frameCapacity
+  let models = root.appendingPathComponent("Models")
+  for db in [-50, -30, -14] {
+    var seed: UInt64 = 9743
+    // Uniform noise with the specified RMS, not peak amplitude.
+    let amplitude = Float(pow(10, Double(db) / 20) * sqrt(3.0))
+    for i in 0..<Int(buffer.frameLength) {
+      seed = seed &* 6_364_136_223_846_793_005 &+ 1
+      buffer.floatChannelData![0][i] = (Float(seed >> 40) / 8_388_608 - 1) * amplitude
+    }
+    for language in VoiceLanguage.allCases {
+      let stream = try SpeechStream(language, models: models)
+      try stream.accept(buffer)
+      do {
+        _ = try stream.finish()
+        Issue.record("Noise produced a command in \\(language) at \\(db) dBFS")
+      } catch VoiceError.silence {
+        print("noise probe", language.rawValue, db, "dBFS 3s -> silence")
+      }
+    }
+  }
+}
