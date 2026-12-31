@@ -11,12 +11,23 @@
 
 [**Download Margin.dmg**](https://github.com/jimitit/margin/releases/latest/download/Margin.dmg) · Apple silicon and Intel · macOS 14+ · [Installation guide](#install--gatekeeper)
 
+The screenshots show the current `main` build. The **v0.2.0** download predates voice commands. [Build from source](#build-from-source) to try them.
+
 <p>
-  <img src="docs/images/rewrite-light.png" width="48%" alt="Rewrite choices in light mode">
-  <img src="docs/images/rewrite-dark.png" width="48%" alt="Rewrite choices in dark mode">
+  <img src="docs/images/rewrite-light.png" width="48%" alt="Light mode Rewrite panel with the microphone, Auto language picker and four presets">
+  <img src="docs/images/rewrite-dark.png" width="48%" alt="Dark mode Rewrite panel with the microphone, Auto language picker and four presets">
 </p>
 
-## Voice commands on the local branch
+## Voice commands
+
+Select text and say “Make it shorter” to preview a rewrite. To translate a spoken phrase without selecting text, choose **Speak → English** from the menu bar.
+
+<p>
+  <img src="docs/images/voice-rewrite.png" width="48%" alt="Margin shows the spoken instruction Make it shorter above an inline diff with Copy and Replace buttons">
+  <img src="docs/images/speak-english.png" width="48%" alt="Speak to English listening for a phrase, with an option to click to finish">
+</p>
+
+### Set up voice
 
 On first launch Margin starts downloading English, Hindi and Gujarati, plus
 TinyLID and Silero for language and speech detection (about 110 MB total).
@@ -30,6 +41,18 @@ If you skipped a pack, click the mic or hold Space to download it. Auto can
 identify a missing language after you speak and prompt you to download it.
 You can cancel a transfer. Click or hold again after it finishes to start a new
 recording. Downloads never use your microphone. Text editing works without packs.
+
+<details>
+<summary>See the first download and a Gujarati voice command</summary>
+
+<p>
+  <img src="docs/images/voice-setup.png" width="50%" alt="First launch downloading English with English, Hindi and Gujarati selected and a Skip button">
+  <img src="docs/images/voice-gujarati.png" width="45%" alt="Margin recognizes the Gujarati command હિન્દીમાં અનુવાદ કરો, meaning Translate into Hindi">
+</p>
+
+</details>
+
+### Speak a command
 
 Select text, press **⌃⌥R** and click the mic once. Margin stops on a pause.
 You can click again to finish or hold **Space** and release it instead. Use **Esc**
@@ -54,7 +77,6 @@ if you want to use a headset mic. If you switch inputs mid-command, cancel and r
 TinyASR processes microphone audio in memory on this Mac, with a 20-second limit
 per hold. Margin never uploads or saves the recording. Your configured provider receives the selected text and instruction for an edit,
 or the spoken text for direct translation. Speech recognition uses only the local cache.
-The public v0.2.0 download and footprint below predate this local feature.
 
 ## Why Margin
 
@@ -111,7 +133,7 @@ Click the menu bar icon to change shortcuts, enable **Show button after selectio
 
 <p>
   <img src="docs/images/onboarding.png" width="50%" alt="Setup guide in offline demo mode">
-  <img src="docs/images/settings.png" width="43%" alt="Provider, model, shortcut and excluded apps in Settings">
+  <img src="docs/images/settings.png" width="43%" alt="Settings with microphone selection, installed language packs, shortcut, excluded apps and Speak to English">
 </p>
 
 </details>
